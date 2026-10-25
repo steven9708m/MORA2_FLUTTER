@@ -46,68 +46,74 @@ class _PagedQueryState extends State<PagedQuery> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: _stream,
-        builder: (context, snapshot) => Column(
-          children: [
-            Expanded(
-              child: widget.builder(
-                context,
-                snapshot.hasData
-                    ? AsyncSnapshot.withData(
-                        snapshot.connectionState,
-                        _PageSnapshot(snapshot.data!, pageSize),
-                      )
-                    : snapshot,
+  Widget build(
+    BuildContext context,
+  ) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+    stream: _stream,
+    builder: (context, snapshot) => Column(
+      children: [
+        Expanded(
+          child: widget.builder(
+            context,
+            snapshot.hasData
+                ? AsyncSnapshot.withData(
+                    snapshot.connectionState,
+                    _PageSnapshot(snapshot.data!, pageSize),
+                  )
+                : snapshot,
+          ),
+        ),
+        if (snapshot.hasData)
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: LayoutBuilder(
+              builder: (context, constraints) => Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      constraints.maxWidth < 360
+                          ? 'Página ${_page + 1}'
+                          : 'Página ${_page + 1} · hasta $pageSize registros',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Página anterior',
+                    icon: const Icon(Icons.chevron_left),
+                    onPressed:
+                        _page == 0 ||
+                            snapshot.connectionState != ConnectionState.active
+                        ? null
+                        : () => setState(() {
+                            _page--;
+                            _subscribe();
+                          }),
+                  ),
+                  IconButton(
+                    tooltip: 'Página siguiente',
+                    icon: const Icon(Icons.chevron_right),
+                    onPressed:
+                        snapshot.data!.docs.length <= pageSize ||
+                            snapshot.connectionState != ConnectionState.active
+                        ? null
+                        : () => setState(() {
+                            final last = snapshot.data!.docs[pageSize - 1];
+                            if (_cursors.length > _page + 1) {
+                              _cursors.removeRange(_page + 1, _cursors.length);
+                            }
+                            _cursors.add(last);
+                            _page++;
+                            _subscribe();
+                          }),
+                  ),
+                ],
               ),
             ),
-            if (snapshot.hasData)
-              Padding(
-                padding: const EdgeInsets.all(8),
-                child: Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 12,
-                  children: [
-                    Text('Página ${_page + 1} · hasta $pageSize registros'),
-                    IconButton(
-                      tooltip: 'Página anterior',
-                      icon: const Icon(Icons.chevron_left),
-                      onPressed:
-                          _page == 0 ||
-                              snapshot.connectionState != ConnectionState.active
-                          ? null
-                          : () => setState(() {
-                              _page--;
-                              _subscribe();
-                            }),
-                    ),
-                    IconButton(
-                      tooltip: 'Página siguiente',
-                      icon: const Icon(Icons.chevron_right),
-                      onPressed:
-                          snapshot.data!.docs.length <= pageSize ||
-                              snapshot.connectionState != ConnectionState.active
-                          ? null
-                          : () => setState(() {
-                              final last = snapshot.data!.docs[pageSize - 1];
-                              if (_cursors.length > _page + 1) {
-                                _cursors.removeRange(
-                                  _page + 1,
-                                  _cursors.length,
-                                );
-                              }
-                              _cursors.add(last);
-                              _page++;
-                              _subscribe();
-                            }),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      );
+          ),
+      ],
+    ),
+  );
 }
 
 class _PageSnapshot implements QuerySnapshot<Map<String, dynamic>> {

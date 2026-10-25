@@ -34,7 +34,9 @@ class AppServices {
   final FirebaseFunctions functions;
   late final AttendanceRepository attendance = AttendanceRepository(firestore);
   late final LeaderRepository leaders = LeaderRepository(functions, auth);
-  final Map<String, _SharedQuery> _queries = {};
+  late final DashboardRepository dashboard = DashboardRepository(firestore);
+  final Map<(String?, String, Query<Map<String, dynamic>>), _SharedQuery>
+  _queries = {};
   AppServices({
     required this.auth,
     required this.firestore,
@@ -44,13 +46,102 @@ class AppServices {
   Stream<QuerySnapshot<Map<String, dynamic>>> watch(
     String key,
     Query<Map<String, dynamic>> query,
-  ) => _queries.putIfAbsent(key, () => _SharedQuery(query)).stream;
+  ) => _queries.putIfAbsent((
+    auth.currentUser?.uid,
+    key,
+    query,
+  ), () => _SharedQuery(query)).stream;
 
   Future<void> archive(String collection, String id) async {
     await functions.httpsCallable('archiveRecord').call({
       'collection': collection,
       'id': id,
     });
+  }
+}
+
+/// Counts are aggregated on Firestore; no profile documents are downloaded.
+/// Each metric fails independently so a missing index cannot hide the others.
+class DashboardRepository {
+  final FirebaseFirestore firestore;
+  DashboardRepository(this.firestore);
+
+  static List<QueryDocumentSnapshot<Map<String, dynamic>>> recentOpenActivities(
+    Iterable<QueryDocumentSnapshot<Map<String, dynamic>>> activities, {
+    required DateTime now,
+  }) {
+    final today = DateTime(now.year, now.month, now.day);
+    final start = today.subtract(const Duration(days: 29));
+    final result =
+        activities.where((doc) {
+          final data = doc.data();
+          final date = parseDate(data['fecha']);
+          if (date == null ||
+              data['archived'] == true ||
+              data['estado'] != 'activa') {
+            return false;
+          }
+          final day = DateTime(date.year, date.month, date.day);
+          return !day.isBefore(start) && !day.isAfter(today);
+        }).toList()..sort((a, b) {
+          final order = parseDate(
+            b.data()['fecha'],
+          )!.compareTo(parseDate(a.data()['fecha'])!);
+          return order == 0 ? a.id.compareTo(b.id) : order;
+        });
+    return result.take(5).toList();
+  }
+
+  /// Same current roster semantics as the attendance editor. Unknown youth,
+  /// archived records and legacy duplicates cannot inflate completion counts.
+  static Map<String, int> pendingCounts(
+    Iterable<String> activityIds,
+    Iterable<String> youthIds,
+    Iterable<QueryDocumentSnapshot<Map<String, dynamic>>> attendance,
+  ) {
+    final roster = youthIds.toSet();
+    final marked = {for (final id in activityIds) id: <String>{}};
+    for (final doc in latestAttendanceDocuments(attendance)) {
+      final data = doc.data();
+      if (data['attended'] is bool && roster.contains(data['jovenId'])) {
+        marked[data['activityId']]?.add(data['jovenId'] as String);
+      }
+    }
+    return {
+      for (final entry in marked.entries)
+        entry.key: roster.length - entry.value.length,
+    };
+  }
+
+  Future<Map<String, int?>> counts({
+    required String uid,
+    required bool admin,
+  }) async {
+    Query<Map<String, dynamic>> owned(String collection) {
+      final query = firestore
+          .collection(collection)
+          .where('archived', isEqualTo: false);
+      return admin ? query : query.where('leaderId', isEqualTo: uid);
+    }
+
+    final queries = {
+      'Jóvenes': owned('jovenes'),
+      'Reportes': owned('reportes'),
+      if (admin)
+        'Líderes activos': firestore
+            .collection('leaders')
+            .where('status', isEqualTo: 'activo'),
+    };
+    final entries = await Future.wait(
+      queries.entries.map((entry) async {
+        try {
+          return MapEntry(entry.key, (await entry.value.count().get()).count);
+        } on FirebaseException {
+          return MapEntry<String, int?>(entry.key, null);
+        }
+      }),
+    );
+    return Map.fromEntries(entries);
   }
 }
 

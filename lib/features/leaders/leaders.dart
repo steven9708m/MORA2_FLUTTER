@@ -23,10 +23,23 @@ class LeadersPage extends StatelessWidget {
       children: [
         Align(
           alignment: Alignment.centerRight,
-          child: FilledButton.icon(
-            onPressed: () => _showLeaderDialog(context),
-            icon: const Icon(Icons.add),
-            label: const Text('Nuevo líder'),
+          child: Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _ExcelExportButton(
+                type: DataExportType.leaders,
+                query: db.collection('leaders').orderBy('name'),
+                leader: leader,
+                scope: 'Todos los líderes · Activos e inactivos',
+              ),
+              FilledButton.icon(
+                onPressed: () => _showLeaderDialog(context),
+                icon: const Icon(Icons.add),
+                label: const Text('Nuevo líder'),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 14),
@@ -64,42 +77,105 @@ class LeadersPage extends StatelessWidget {
                 return ListView.separated(
                   padding: const EdgeInsets.all(14),
                   itemCount: docs.length,
-                  separatorBuilder: (_, __) => const Divider(height: 24),
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
                   itemBuilder: (context, index) {
                     final d = docs[index];
                     final data = d.data();
-                    return ListTile(
-                      leading: const CircleAvatar(child: Icon(Icons.person)),
-                      title: Text(safeString(data, 'name', 'Sin nombre')),
-                      subtitle: Text(
-                        '${safeString(data, "email")} · Zona: ${_displayLeaderZone(safeString(data, "zone"))}',
-                      ),
-                      trailing: Wrap(
-                        spacing: 8,
-                        children: [
-                          Chip(label: Text(safeString(data, 'role', 'leader'))),
-                          IconButton(
-                            onPressed: () => _showLeaderDialog(
-                              context,
-                              docId: d.id,
-                              initial: data,
+                    return Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const CircleAvatar(
+                                  child: Icon(Icons.person_outline),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        safeString(data, 'name', 'Sin nombre'),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 16,
+                                        ),
+                                      ),
+                                      Text(
+                                        safeString(data, 'email', 'Sin correo'),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: JVTheme.muted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                PopupMenuButton<String>(
+                                  tooltip:
+                                      'Opciones de ${safeString(data, 'name', 'líder')}',
+                                  onSelected: (value) {
+                                    if (value == 'edit') {
+                                      _showLeaderDialog(
+                                        context,
+                                        docId: d.id,
+                                        initial: data,
+                                      );
+                                    } else if (value == 'access') {
+                                      _sendLeaderAccess(context, d.id, data);
+                                    }
+                                  },
+                                  itemBuilder: (_) => const [
+                                    PopupMenuItem(
+                                      value: 'edit',
+                                      child: Text('Editar líder y estado'),
+                                    ),
+                                    PopupMenuItem(
+                                      value: 'access',
+                                      child: Text('Enviar acceso'),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ),
-                            tooltip: 'Editar líder',
-                            icon: const Icon(Icons.edit_outlined),
-                          ),
-                          IconButton(
-                            onPressed: () =>
-                                _sendLeaderAccess(context, d.id, data),
-                            tooltip: 'Enviar acceso',
-                            icon: const Icon(Icons.mark_email_unread_outlined),
-                          ),
-                          IconButton(
-                            onPressed: () =>
-                                _deleteDoc('leaders', d.id, context),
-                            tooltip: 'Archivar líder',
-                            icon: const Icon(Icons.archive_outlined),
-                          ),
-                        ],
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              children: [
+                                Chip(
+                                  label: Text(
+                                    isAdmin(safeString(data, 'role'))
+                                        ? 'Administrador'
+                                        : 'Líder',
+                                  ),
+                                ),
+                                Chip(
+                                  label: Text(
+                                    safeString(data, 'status', 'activo') ==
+                                            'activo'
+                                        ? 'Activo'
+                                        : 'Inactivo',
+                                  ),
+                                ),
+                                Chip(
+                                  label: Text(
+                                    _displayLeaderZone(
+                                      safeString(data, 'zone'),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     );
                   },
@@ -200,11 +276,6 @@ class _LeadersDataTable extends StatelessWidget {
                           onPressed: () =>
                               _sendLeaderAccess(context, d.id, data),
                           icon: const Icon(Icons.mark_email_unread_outlined),
-                        ),
-                        IconButton(
-                          tooltip: 'Archivar líder',
-                          onPressed: () => _deleteDoc('leaders', d.id, context),
-                          icon: const Icon(Icons.archive_outlined),
                         ),
                       ],
                     ),

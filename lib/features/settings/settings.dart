@@ -118,21 +118,32 @@ class ConfiguracionPage extends StatelessWidget {
         const SizedBox(height: 16),
         _Panel(
           title: 'Sesión',
-          child: Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Cierra sesión al terminar de trabajar en un equipo compartido.',
-                  style: TextStyle(color: Color(0xFF6B7280)),
-                ),
-              ),
-              const SizedBox(width: 16),
-              FilledButton.icon(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final narrow = constraints.maxWidth < 420;
+              const description = Text(
+                'Cierra sesión al terminar de trabajar en un equipo compartido.',
+                style: TextStyle(color: Color(0xFF6B7280)),
+              );
+              final action = FilledButton.icon(
                 onPressed: () => auth.signOut(),
                 icon: const Icon(Icons.logout),
                 label: const Text('Cerrar sesión'),
-              ),
-            ],
+              );
+              if (narrow) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [description, const SizedBox(height: 12), action],
+                );
+              }
+              return Row(
+                children: [
+                  const Expanded(child: description),
+                  const SizedBox(width: 16),
+                  action,
+                ],
+              );
+            },
           ),
         ),
       ],

@@ -1,6 +1,6 @@
 part of '../../app.dart';
 
-class DashboardPage extends StatelessWidget {
+class DashboardPage extends StatefulWidget {
   final User currentUser;
   final LeaderProfile leader;
   final ValueChanged<String> onSelectSection;
@@ -12,480 +12,337 @@ class DashboardPage extends StatelessWidget {
     required this.onSelectSection,
   });
 
-  Query<Map<String, dynamic>> _queryFor(String collection) {
-    Query<Map<String, dynamic>> query = db
-        .collection(collection)
-        .where('archived', isEqualTo: false);
-    if (!isAdmin(leader.role)) {
-      query = query.where('leaderId', isEqualTo: currentUser.uid);
-    }
-    return query;
-  }
-
-  Query<Map<String, dynamic>> _leadersMetricQuery() => isAdmin(leader.role)
-      ? db.collection('leaders').where('status', isEqualTo: 'activo')
-      : db
-            .collection('leaders')
-            .where(FieldPath.documentId, isEqualTo: currentUser.uid);
   @override
-  Widget build(BuildContext context) {
-    final width = MediaQuery.of(context).size.width;
-    final mobile = width < 900;
-    final metrics = [
-      _MetricCard(
-        width: mobile ? double.infinity : 0,
-        title: 'Líderes',
-        icon: Icons.manage_accounts,
-        query: _leadersMetricQuery(),
-      ),
-      _MetricCard(
-        width: mobile ? double.infinity : 0,
-        title: 'Reportes',
-        icon: Icons.assessment,
-        query: _queryFor('reportes'),
-      ),
-      _MetricCard(
-        width: mobile ? double.infinity : 0,
-        title: 'Jóvenes',
-        icon: Icons.groups,
-        query: _queryFor('jovenes'),
-      ),
-      _MetricCard(
-        width: mobile ? double.infinity : 0,
-        title: 'Actividades',
-        icon: Icons.event_note,
-        query: db.collection('actividades').where('archived', isEqualTo: false),
-      ),
-    ];
-
-    return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _WelcomeHeader(leader: leader),
-          const SizedBox(height: 16),
-          _QuickActionsPanel(
-            isAdminUser: isAdmin(leader.role),
-            onSelectSection: onSelectSection,
-          ),
-          const SizedBox(height: 16),
-          LayoutBuilder(
-            builder: (context, constraints) => Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: metrics
-                  .map(
-                    (metric) => SizedBox(
-                      width:
-                          (constraints.maxWidth - (mobile ? 12 : 36)) /
-                          (mobile ? 2 : 4),
-                      child: metric,
-                    ),
-                  )
-                  .toList(),
-            ),
-          ),
-          const SizedBox(height: 16),
-          if (mobile) ...[
-            _Panel(
-              title: 'Asistencia por fecha',
-              child: isAdmin(leader.role)
-                  ? _AttendanceByDateChartPanel(
-                      currentUser: currentUser,
-                      leader: leader,
-                    )
-                  : const _LeaderAttendanceHint(),
-            ),
-            const SizedBox(height: 16),
-            const _Panel(
-              title: 'Estado de actividades',
-              child: _ActivityStatusPanel(),
-            ),
-            const SizedBox(height: 16),
-            _Panel(
-              title: isAdmin(leader.role)
-                  ? 'Asistencia por actividad'
-                  : 'Asistencia',
-              child: isAdmin(leader.role)
-                  ? const _AttendanceByActivityPanel()
-                  : const _LeaderAttendanceHint(),
-            ),
-            if (isAdmin(leader.role)) ...[
-              const SizedBox(height: 16),
-              const _Panel(
-                title: 'Actividades recientes',
-                child: _RecentActivitiesPanel(),
-              ),
-            ],
-          ] else ...[
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: _Panel(
-                    title: 'Asistencia por fecha',
-                    child: isAdmin(leader.role)
-                        ? _AttendanceByDateChartPanel(
-                            currentUser: currentUser,
-                            leader: leader,
-                          )
-                        : const _LeaderAttendanceHint(),
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: _Panel(
-                    title: 'Estado de actividades',
-                    child: const _ActivityStatusPanel(),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Expanded(
-                  flex: 2,
-                  child: _Panel(
-                    title: 'Actividades recientes',
-                    child: _RecentActivitiesPanel(),
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  flex: 3,
-                  child: _Panel(
-                    title: isAdmin(leader.role)
-                        ? 'Asistencia por actividad'
-                        : 'Asistencia',
-                    child: isAdmin(leader.role)
-                        ? const _AttendanceByActivityPanel()
-                        : const _LeaderAttendanceHint(),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
+  State<DashboardPage> createState() => _DashboardPageState();
 }
 
-class _WelcomeHeader extends StatelessWidget {
-  final LeaderProfile leader;
+class _DashboardPageState extends State<DashboardPage> {
+  late Future<Map<String, int?>> _counts;
+  bool get _admin => isAdmin(widget.leader.role);
 
-  const _WelcomeHeader({required this.leader});
+  Future<Map<String, int?>> _load() =>
+      appServices.dashboard.counts(uid: widget.currentUser.uid, admin: _admin);
 
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
-        child: Wrap(
-          spacing: 18,
-          runSpacing: 16,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: const Color(0xFFEDEBFF),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: const Icon(
-                Icons.dashboard_customize_outlined,
-                color: Color(0xFF4F46E5),
-              ),
-            ),
-            ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 260, maxWidth: 720),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Hola, ${leader.name}',
-                    style: const TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w900,
-                      height: 1.1,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    isAdmin(leader.role)
-                        ? 'Resumen operativo del grupo juvenil y sus actividades.'
-                        : 'Tus jóvenes, reportes y asistencias en un solo lugar.',
-                    style: const TextStyle(color: Color(0xFF6B7280)),
-                  ),
-                ],
-              ),
-            ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                Chip(
-                  avatar: const Icon(Icons.verified_user, size: 18),
-                  label: Text(isAdmin(leader.role) ? 'Administrador' : 'Líder'),
-                ),
-                Chip(
-                  avatar: const Icon(Icons.place_outlined, size: 18),
-                  label: Text(leader.zone.isEmpty ? 'Sin zona' : leader.zone),
-                ),
-                Chip(
-                  avatar: const Icon(Icons.shield_outlined, size: 18),
-                  label: Text(
-                    leader.status.isEmpty ? 'Sin estado' : leader.status,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _QuickActionsPanel extends StatelessWidget {
-  final bool isAdminUser;
-  final ValueChanged<String> onSelectSection;
-
-  const _QuickActionsPanel({
-    required this.isAdminUser,
-    required this.onSelectSection,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final actions = [
-      _QuickAction(
-        title: 'Jóvenes',
-        subtitle: 'Registrar y consultar perfiles',
-        icon: Icons.groups_outlined,
-        section: 'Jóvenes',
-      ),
-      _QuickAction(
-        title: 'Actividades',
-        subtitle: 'Agenda y pase de asistencia',
-        icon: Icons.event_note_outlined,
-        section: 'Actividades',
-      ),
-      _QuickAction(
-        title: 'Reportes',
-        subtitle: 'Revisar seguimiento semanal',
-        icon: Icons.bar_chart_outlined,
-        section: 'Reportes',
-      ),
-      if (isAdminUser)
-        _QuickAction(
-          title: 'Líderes',
-          subtitle: 'Administrar equipo y zonas',
-          icon: Icons.manage_accounts_outlined,
-          section: 'Líderes',
-        ),
-    ];
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Accesos rápidos',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
-            ),
-            const SizedBox(height: 14),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final compact = constraints.maxWidth < 760;
-                if (compact) {
-                  return Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: actions
-                        .map(
-                          (action) => ActionChip(
-                            avatar: Icon(action.icon, size: 18),
-                            label: Text(action.title),
-                            onPressed: () => onSelectSection(action.section),
-                          ),
-                        )
-                        .toList(),
-                  );
-                }
-
-                return Row(
-                  children: actions.asMap().entries.map((entry) {
-                    return Expanded(
-                      child: Padding(
-                        padding: EdgeInsets.only(
-                          right: entry.key == actions.length - 1 ? 0 : 12,
-                        ),
-                        child: _QuickActionButton(
-                          action: entry.value,
-                          onTap: () => onSelectSection(entry.value.section),
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                );
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _QuickAction {
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final String section;
-
-  const _QuickAction({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.section,
-  });
-}
-
-class _QuickActionButton extends StatelessWidget {
-  final _QuickAction action;
-  final VoidCallback onTap;
-
-  const _QuickActionButton({required this.action, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return OutlinedButton(
-      onPressed: onTap,
-      style: OutlinedButton.styleFrom(
-        alignment: Alignment.centerLeft,
-        padding: const EdgeInsets.all(14),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: const Color(0xFFEDEBFF),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(action.icon, color: const Color(0xFF4F46E5)),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  action.title,
-                  style: const TextStyle(
-                    color: Color(0xFF111827),
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  action.subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Color(0xFF6B7280),
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const Icon(Icons.chevron_right, size: 20),
-        ],
-      ),
-    );
-  }
-}
-
-class _MetricCard extends StatefulWidget {
-  final double width;
-  final String title;
-  final IconData icon;
-  final Query<Map<String, dynamic>> query;
-  const _MetricCard({
-    required this.width,
-    required this.title,
-    required this.icon,
-    required this.query,
-  });
-  @override
-  State<_MetricCard> createState() => _MetricCardState();
-}
-
-class _MetricCardState extends State<_MetricCard> {
-  late Future<AggregateQuerySnapshot> _count;
   @override
   void initState() {
     super.initState();
-    _count = widget.query.count().get();
+    _counts = _load();
   }
 
   @override
-  void didUpdateWidget(_MetricCard oldWidget) {
+  void didUpdateWidget(DashboardPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.query != widget.query) _count = widget.query.count().get();
+    if (oldWidget.currentUser.uid != widget.currentUser.uid ||
+        oldWidget.leader.role != widget.leader.role) {
+      _counts = _load();
+    }
   }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final wide = constraints.maxWidth >= 1000;
+      final agenda = _Panel(
+        title: 'Agenda del grupo',
+        eyebrow: 'ACTIVIDADES',
+        child: const _RecentActivitiesPanel(),
+      );
+      final status = const _Panel(
+        title: 'Estado de actividades',
+        child: _ActivityStatusPanel(),
+      );
+      return SingleChildScrollView(
+        padding: const EdgeInsets.only(bottom: 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _DashboardHeader(
+              leader: widget.leader,
+              onOpenActivities: () => widget.onSelectSection('Actividades'),
+            ),
+            const SizedBox(height: 20),
+            _DashboardFocus(
+              currentUser: widget.currentUser,
+              leader: widget.leader,
+            ),
+            const SizedBox(height: 28),
+            FutureBuilder<Map<String, int?>>(
+              future: _counts,
+              builder: (context, snapshot) {
+                final loading =
+                    snapshot.connectionState != ConnectionState.done;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Vista general',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Actualizar indicadores',
+                          onPressed: loading
+                              ? null
+                              : () => setState(() => _counts = _load()),
+                          icon: const Icon(Icons.refresh, size: 20),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    LayoutBuilder(
+                      builder: (context, box) {
+                        final columns =
+                            box.maxWidth < 300 ||
+                                MediaQuery.textScalerOf(context).scale(14) > 20
+                            ? 1
+                            : box.maxWidth < 780
+                            ? 2
+                            : (_admin ? 4 : 3);
+                        final metrics = <Widget>[
+                          for (final entry in {
+                            'Jóvenes': Icons.groups_outlined,
+                            'Reportes': Icons.assessment_outlined,
+                            if (_admin)
+                              'Líderes activos': Icons.manage_accounts_outlined,
+                          }.entries)
+                            _DashboardMetric(
+                              title: entry.key,
+                              icon: entry.value,
+                              value: loading
+                                  ? '—'
+                                  : snapshot.data?[entry.key]?.toString() ??
+                                        'No disponible',
+                              caption: loading
+                                  ? 'Cargando…'
+                                  : _admin
+                                  ? 'En el grupo'
+                                  : 'A tu cargo',
+                            ),
+                          StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                            stream: _activitiesStream(),
+                            builder: (context, activities) => _DashboardMetric(
+                              title: 'Actividades',
+                              icon: Icons.event_outlined,
+                              value: activities.hasError
+                                  ? 'No disponible'
+                                  : activities.hasData
+                                  ? '${activities.data!.size}'
+                                  : '—',
+                              caption: 'Sin archivar',
+                            ),
+                          ),
+                        ];
+                        return Wrap(
+                          spacing: 12,
+                          runSpacing: 12,
+                          children: [
+                            for (final metric in metrics)
+                              SizedBox(
+                                width:
+                                    (box.maxWidth - (columns - 1) * 12) /
+                                    columns,
+                                child: metric,
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 28),
+            if (_admin) ...[
+              if (wide)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: _Panel(
+                        title: 'Participación del grupo',
+                        eyebrow: 'ASISTENCIA POR FECHA',
+                        child: _AttendanceByDateChartPanel(
+                          currentUser: widget.currentUser,
+                          leader: widget.leader,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 20),
+                    Expanded(child: agenda),
+                  ],
+                )
+              else ...[
+                _Panel(
+                  title: 'Participación del grupo',
+                  eyebrow: 'ASISTENCIA POR FECHA',
+                  child: _AttendanceByDateChartPanel(
+                    currentUser: widget.currentUser,
+                    leader: widget.leader,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                agenda,
+              ],
+              const SizedBox(height: 20),
+              if (wide)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Expanded(
+                      flex: 2,
+                      child: _Panel(
+                        title: 'Asistencia por actividad',
+                        child: _AttendanceByActivityPanel(),
+                      ),
+                    ),
+                    const SizedBox(width: 20),
+                    Expanded(child: status),
+                  ],
+                )
+              else ...[
+                const _Panel(
+                  title: 'Asistencia por actividad',
+                  child: _AttendanceByActivityPanel(),
+                ),
+                const SizedBox(height: 20),
+                status,
+              ],
+            ] else ...[
+              agenda,
+              const SizedBox(height: 20),
+              status,
+            ],
+          ],
+        ),
+      );
+    },
+  );
+}
+
+class _DashboardHeader extends StatelessWidget {
+  final LeaderProfile leader;
+  final VoidCallback onOpenActivities;
+  const _DashboardHeader({
+    required this.leader,
+    required this.onOpenActivities,
+  });
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(28),
+    decoration: BoxDecoration(
+      gradient: const LinearGradient(
+        colors: [Color(0xFF252044), Color(0xFF443776)],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+      ),
+      borderRadius: BorderRadius.circular(22),
+    ),
+    child: LayoutBuilder(
+      builder: (context, box) {
+        final intro = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'TU COMUNIDAD · ${DateFormat('d MMMM', 'es').format(DateTime.now())}',
+              style: const TextStyle(
+                color: Color(0xFFC9C0E5),
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 1,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Hola, ${leader.name}',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 30,
+                height: 1.15,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -.7,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              isAdmin(leader.role)
+                  ? 'Una mirada clara a tu grupo y su participación.'
+                  : 'Acompaña a tus jóvenes y prepárate para el próximo encuentro.',
+              style: const TextStyle(color: Color(0xFFE0DAEE), height: 1.5),
+            ),
+          ],
+        );
+        final action = FilledButton.icon(
+          onPressed: onOpenActivities,
+          style: FilledButton.styleFrom(
+            backgroundColor: Colors.white,
+            foregroundColor: Color(0xFF35285F),
+          ),
+          icon: const Icon(Icons.arrow_forward, size: 18),
+          label: const Text('Ver actividades'),
+        );
+        if (box.maxWidth < 660) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [intro, const SizedBox(height: 24), action],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: intro),
+            const SizedBox(width: 24),
+            action,
+          ],
+        );
+      },
+    ),
+  );
+}
+
+class _DashboardMetric extends StatelessWidget {
+  final String title;
+  final String value;
+  final String caption;
+  final IconData icon;
+  const _DashboardMetric({
+    required this.title,
+    required this.value,
+    required this.caption,
+    required this.icon,
+  });
 
   @override
   Widget build(BuildContext context) => Card(
     child: Padding(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(widget.icon, color: JVTheme.primary),
-              const Spacer(),
-              IconButton(
-                tooltip: 'Actualizar ${widget.title}',
-                visualDensity: VisualDensity.compact,
-                onPressed: () =>
-                    setState(() => _count = widget.query.count().get()),
-                icon: const Icon(Icons.refresh, size: 18),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
+          Icon(icon, color: JVTheme.muted, size: 22),
+          const SizedBox(height: 18),
           Text(
-            widget.title,
-            style: const TextStyle(
-              color: JVTheme.muted,
-              fontWeight: FontWeight.w600,
+            value,
+            style: TextStyle(
+              fontSize: value.length > 8 ? 16 : 34,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -1,
+              color: JVTheme.ink,
             ),
           ),
           const SizedBox(height: 6),
-          FutureBuilder<AggregateQuerySnapshot>(
-            future: _count,
-            builder: (context, snap) {
-              if (snap.hasError) return const Text('No disponible');
-              if (!snap.hasData) return const LinearProgressIndicator();
-              return Text(
-                '${snap.data!.count ?? 0}',
-                style: const TextStyle(
-                  fontSize: 30,
-                  fontWeight: FontWeight.w800,
-                ),
-              );
-            },
+          Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 4),
+          Text(
+            caption,
+            style: const TextStyle(fontSize: 12, color: JVTheme.muted),
           ),
         ],
       ),
@@ -520,9 +377,6 @@ class _AttendanceByDateChartPanelState
         if (activitySnap.hasError) {
           return const _EmptyData('No se pudieron cargar las actividades.');
         }
-        if (activitySnap.hasError) {
-          return _ErrorState(_errorMessage(activitySnap.error!));
-        }
         if (!activitySnap.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
@@ -548,9 +402,6 @@ class _AttendanceByDateChartPanelState
           builder: (context, chartSnap) {
             if (chartSnap.hasError) {
               return const _EmptyData('No se pudo cargar la asistencia.');
-            }
-            if (chartSnap.hasError) {
-              return _ErrorState(_errorMessage(chartSnap.error!));
             }
             if (!chartSnap.hasData) {
               return const Center(child: CircularProgressIndicator());
@@ -1149,11 +1000,13 @@ class _AttendanceChartLegend extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 6),
-            Text(
-              labels[entry.value] ?? entry.value,
-              style: const TextStyle(
-                color: Color(0xFF4B5563),
-                fontWeight: FontWeight.w700,
+            Flexible(
+              child: Text(
+                labels[entry.value] ?? entry.value,
+                style: const TextStyle(
+                  color: Color(0xFF4B5563),
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ],
@@ -1174,48 +1027,45 @@ class _ActivityStatusPanel extends StatelessWidget {
         if (snap.hasError) {
           return const _EmptyData('No se pudieron cargar las actividades.');
         }
-        if (snap.hasError) return _ErrorState(_errorMessage(snap.error!));
         if (!snap.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
         final docs = snap.data!.docs
             .where((doc) => doc.data()['archived'] != true)
             .toList();
-        final total = docs.length;
-        final activas = docs
-            .where((e) => safeString(e.data(), 'estado') == 'activa')
-            .length;
-        final programadas = docs
-            .where((e) => safeString(e.data(), 'estado') == 'programada')
-            .length;
-        final cerradas = docs
-            .where((e) => safeString(e.data(), 'estado') == 'cerrada')
-            .length;
-
-        return Wrap(
-          spacing: 12,
-          runSpacing: 12,
+        final counts = {
+          'Activas': docs.where((d) => d.data()['estado'] == 'activa').length,
+          'Programadas': docs
+              .where((d) => d.data()['estado'] == 'programada')
+              .length,
+          'Cerradas': docs.where((d) => d.data()['estado'] == 'cerrada').length,
+        };
+        if (docs.isEmpty) {
+          return const _EmptyData('No hay actividades registradas.');
+        }
+        return Column(
           children: [
-            _MiniStatCard(
-              label: 'Total',
-              value: '$total',
-              color: const Color(0xFF6A3EC5),
-            ),
-            _MiniStatCard(
-              label: 'Activas',
-              value: '$activas',
-              color: const Color(0xFF0F9D58),
-            ),
-            _MiniStatCard(
-              label: 'Programadas',
-              value: '$programadas',
-              color: const Color(0xFF2563EB),
-            ),
-            _MiniStatCard(
-              label: 'Cerradas',
-              value: '$cerradas',
-              color: const Color(0xFF6B7280),
-            ),
+            for (final entry in counts.entries)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        entry.key,
+                        style: const TextStyle(color: JVTheme.muted),
+                      ),
+                    ),
+                    Text(
+                      '${entry.value}',
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
           ],
         );
       },
@@ -1234,7 +1084,6 @@ class _RecentActivitiesPanel extends StatelessWidget {
         if (snap.hasError) {
           return const _EmptyData('No se pudieron cargar las actividades.');
         }
-        if (snap.hasError) return _ErrorState(_errorMessage(snap.error!));
         if (!snap.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
@@ -1249,6 +1098,8 @@ class _RecentActivitiesPanel extends StatelessWidget {
           children: docs.map((d) {
             final data = d.data();
             return ListTile(
+              onTap: () =>
+                  context.go('/actividades/${Uri.encodeComponent(d.id)}'),
               contentPadding: EdgeInsets.zero,
               leading: CircleAvatar(
                 backgroundColor: const Color(0xFFEDE6FF),
@@ -1262,10 +1113,12 @@ class _RecentActivitiesPanel extends StatelessWidget {
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
               subtitle: Text(
-                '${_formatAnyDate(data["fecha"])} · ${_truncateText(safeString(data, "descripcion", "Sin descripción"), maxLength: 60)}',
+                '${_formatAnyDate(data["fecha"])} · ${safeString(data, "estado", "programada")}',
               ),
-              trailing: _ActivityStatusChip(
-                status: safeString(data, 'estado', 'programada'),
+              trailing: const Icon(
+                Icons.chevron_right,
+                size: 18,
+                color: JVTheme.muted,
               ),
             );
           }).toList(),
@@ -1286,7 +1139,6 @@ class _AttendanceByActivityPanel extends StatelessWidget {
         if (actSnap.hasError) {
           return const _EmptyData('No se pudieron cargar las actividades.');
         }
-        if (actSnap.hasError) return _ErrorState(_errorMessage(actSnap.error!));
         if (!actSnap.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
@@ -1312,9 +1164,6 @@ class _AttendanceByActivityPanel extends StatelessWidget {
           builder: (context, sumSnap) {
             if (sumSnap.hasError) {
               return const _EmptyData('No se pudo cargar la asistencia.');
-            }
-            if (sumSnap.hasError) {
-              return _ErrorState(_errorMessage(sumSnap.error!));
             }
             if (!sumSnap.hasData) {
               return const Center(child: CircularProgressIndicator());
@@ -1354,21 +1203,6 @@ class _AttendanceByActivityPanel extends StatelessWidget {
           },
         );
       },
-    );
-  }
-}
-
-class _LeaderAttendanceHint extends StatelessWidget {
-  const _LeaderAttendanceHint();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.all(18),
-      child: Text(
-        'Para revisar y marcar asistencia, entra a Actividades y abre la actividad correspondiente.',
-        style: TextStyle(color: Colors.black54),
-      ),
     );
   }
 }
@@ -1417,217 +1251,6 @@ List<_ActivityAttendanceSummary> _loadActivityAttendanceSummaries(
   return out;
 }
 
-class _MiniStatCard extends StatelessWidget {
-  final String label;
-  final String value;
-  final Color color;
-
-  const _MiniStatCard({
-    required this.label,
-    required this.value,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      constraints: const BoxConstraints(minWidth: 130),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: .08),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: .18)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(
-              color: Colors.black54,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            value,
-            style: TextStyle(
-              color: color,
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ActivityStatusChip extends StatelessWidget {
-  final String status;
-
-  const _ActivityStatusChip({required this.status});
-
-  @override
-  Widget build(BuildContext context) {
-    final color = _activityStatusColor(status);
-    return Chip(
-      side: BorderSide(color: color.withValues(alpha: .18)),
-      backgroundColor: color.withValues(alpha: .08),
-      label: Text(
-        _activityStatusLabel(status),
-        style: TextStyle(color: color, fontWeight: FontWeight.w700),
-      ),
-    );
-  }
-}
-
-class _ActivityHeroCard extends StatelessWidget {
-  final QueryDocumentSnapshot<Map<String, dynamic>>? nextActivity;
-  final int upcomingCount;
-
-  const _ActivityHeroCard({
-    required this.nextActivity,
-    required this.upcomingCount,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final data = nextActivity?.data() ?? const <String, dynamic>{};
-    final status = safeString(data, 'estado', 'programada');
-    final title = safeString(data, 'nombre', 'Sin actividades cercanas');
-    final description = safeString(
-      data,
-      'descripcion',
-      upcomingCount == 0
-          ? 'Todavía no hay actividades próximas registradas.'
-          : 'Revisa la programación para confirmar detalles.',
-    );
-    final relativeDate = nextActivity == null
-        ? 'Agenda pendiente'
-        : _formatRelativeActivityDate(data['fecha']);
-    final exactDate = nextActivity == null ? '' : _formatAnyDate(data['fecha']);
-    final color = _activityStatusColor(status);
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [const Color(0xFFFFFFFF), color.withValues(alpha: .06)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: color.withValues(alpha: .16)),
-      ),
-      child: Wrap(
-        spacing: 18,
-        runSpacing: 18,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Container(
-            width: 72,
-            height: 72,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: .12),
-              borderRadius: BorderRadius.circular(22),
-            ),
-            child: Icon(Icons.event_available, color: color, size: 34),
-          ),
-          ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 260, maxWidth: 560),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Próxima actividad destacada',
-                  style: TextStyle(
-                    color: Colors.black54,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.w900,
-                    height: 1.05,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  _truncateText(description, maxLength: 180),
-                  style: const TextStyle(color: Colors.black87, height: 1.45),
-                ),
-              ],
-            ),
-          ),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              _ActivityInfoPill(
-                icon: Icons.schedule,
-                label: relativeDate,
-                tone: color,
-              ),
-              if (exactDate.isNotEmpty)
-                _ActivityInfoPill(
-                  icon: Icons.calendar_today_outlined,
-                  label: exactDate,
-                  tone: const Color(0xFF2563EB),
-                ),
-              _ActivityInfoPill(
-                icon: Icons.upcoming_outlined,
-                label: '$upcomingCount próximas',
-                tone: const Color(0xFF0F9D58),
-              ),
-              if (nextActivity != null) _ActivityStatusChip(status: status),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ActivityInfoPill extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color tone;
-
-  const _ActivityInfoPill({
-    required this.icon,
-    required this.label,
-    required this.tone,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: tone.withValues(alpha: .08),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: tone.withValues(alpha: .16)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 18, color: tone),
-          const SizedBox(width: 8),
-          Text(
-            label,
-            style: TextStyle(color: tone, fontWeight: FontWeight.w700),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _Panel extends StatelessWidget {
   final String title;
   final Widget child;
@@ -1656,7 +1279,7 @@ class _Panel extends StatelessWidget {
             ],
             Text(
               title,
-              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900),
+              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 16),
             child,

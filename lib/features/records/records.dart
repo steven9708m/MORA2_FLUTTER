@@ -32,6 +32,7 @@ class RegistrosPage extends StatelessWidget {
         CrudField('descripcion', 'Descripción', maxLines: 3),
       ],
       currentUser: currentUser,
+      leader: leader,
     );
   }
 }
@@ -74,6 +75,7 @@ class ReportesPage extends StatelessWidget {
         CrudField('observaciones', 'Observaciones', maxLines: 3),
       ],
       currentUser: currentUser,
+      leader: leader,
     );
   }
 }
@@ -100,6 +102,7 @@ class CrudCollectionPage extends StatelessWidget {
   final Query<Map<String, dynamic>> query;
   final List<CrudField> fields;
   final User currentUser;
+  final LeaderProfile leader;
 
   const CrudCollectionPage({
     super.key,
@@ -108,6 +111,7 @@ class CrudCollectionPage extends StatelessWidget {
     required this.query,
     required this.fields,
     required this.currentUser,
+    required this.leader,
   });
 
   @override
@@ -118,15 +122,34 @@ class CrudCollectionPage extends StatelessWidget {
       children: [
         Align(
           alignment: Alignment.centerRight,
-          child: FilledButton.icon(
-            onPressed: () => _showCrudDialog(
-              context,
-              collection: collection,
-              fields: fields,
-              currentUser: currentUser,
-            ),
-            icon: const Icon(Icons.add),
-            label: Text('Nuevo $title'),
+          child: Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _ExcelExportButton(
+                type: collection == 'reportes'
+                    ? DataExportType.reports
+                    : DataExportType.records,
+                query: query,
+                leader: leader,
+                scope: isAdmin(leader.role)
+                    ? 'Todos los líderes'
+                    : 'Mis $title',
+              ),
+              FilledButton.icon(
+                onPressed: () => _showCrudDialog(
+                  context,
+                  collection: collection,
+                  fields: fields,
+                  currentUser: currentUser,
+                ),
+                icon: const Icon(Icons.add),
+                label: Text(
+                  collection == 'reportes' ? 'Nuevo reporte' : 'Nuevo registro',
+                ),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 14),
@@ -145,7 +168,43 @@ class CrudCollectionPage extends StatelessWidget {
                     .where((doc) => doc.data()['archived'] != true)
                     .toList();
                 if (docs.isEmpty) {
-                  return Center(child: Text('No hay $title.'));
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            collection == 'reportes'
+                                ? Icons.assessment_outlined
+                                : Icons.list_alt_outlined,
+                            size: 40,
+                            color: JVTheme.muted,
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            'Todavía no hay ${title.toLowerCase()}.',
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 10),
+                          TextButton.icon(
+                            onPressed: () => _showCrudDialog(
+                              context,
+                              collection: collection,
+                              fields: fields,
+                              currentUser: currentUser,
+                            ),
+                            icon: const Icon(Icons.add),
+                            label: Text(
+                              collection == 'reportes'
+                                  ? 'Crear reporte'
+                                  : 'Crear registro',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
                 }
 
                 if (!mobile) {
@@ -160,43 +219,62 @@ class CrudCollectionPage extends StatelessWidget {
                 return ListView.separated(
                   padding: const EdgeInsets.all(14),
                   itemCount: docs.length,
-                  separatorBuilder: (_, __) => const Divider(height: 24),
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
                   itemBuilder: (context, index) {
                     final d = docs[index];
                     final data = d.data();
-                    return ListTile(
-                      title: Text(
-                        safeString(data, fields.first.key, 'Sin título'),
-                      ),
-                      subtitle: Text(
-                        fields
-                            .skip(1)
-                            .map(
-                              (f) =>
-                                  '${f.label}: ${f.isDate ? _formatAnyDate(data[f.key]) : safeString(data, f.key)}',
-                            )
-                            .join(' · '),
-                      ),
-                      trailing: Wrap(
-                        spacing: 8,
-                        children: [
-                          IconButton(
-                            onPressed: () => _showCrudDialog(
-                              context,
-                              collection: collection,
-                              fields: fields,
-                              currentUser: currentUser,
-                              docId: d.id,
-                              initial: data,
+                    final heading = collection == 'reportes'
+                        ? 'Reporte · ${_formatAnyDate(data['fecha'])}'
+                        : safeString(data, 'titulo', 'Sin título');
+                    return Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    heading,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 16,
+                                    ),
+                                  ),
+                                ),
+                                _RecordMenu(
+                                  label: 'Opciones de $heading',
+                                  onEdit: () => _showCrudDialog(
+                                    context,
+                                    collection: collection,
+                                    fields: fields,
+                                    currentUser: currentUser,
+                                    docId: d.id,
+                                    initial: data,
+                                  ),
+                                  onArchive: () =>
+                                      _deleteDoc(collection, d.id, context),
+                                ),
+                              ],
                             ),
-                            icon: const Icon(Icons.edit_outlined),
-                          ),
-                          IconButton(
-                            onPressed: () =>
-                                _deleteDoc(collection, d.id, context),
-                            icon: const Icon(Icons.archive_outlined),
-                          ),
-                        ],
+                            for (final field in fields.skip(1))
+                              if (safeString(data, field.key).trim().isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Text(
+                                    '${field.label}: ${field.isDate ? _formatAnyDate(data[field.key]) : safeString(data, field.key)}',
+                                    maxLines: field.maxLines > 1 ? 3 : 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: JVTheme.muted,
+                                    ),
+                                  ),
+                                ),
+                          ],
+                        ),
                       ),
                     );
                   },

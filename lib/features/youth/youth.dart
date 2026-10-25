@@ -15,13 +15,24 @@ class JovenesPage extends StatefulWidget {
 }
 
 class _JovenesPageState extends State<JovenesPage> {
+  final _searchController = TextEditingController();
   String search = '';
   String? selectedOwner;
   Timer? _searchTimer;
   @override
   void dispose() {
     _searchTimer?.cancel();
+    _searchController.dispose();
     super.dispose();
+  }
+
+  void _clearFilters() {
+    _searchTimer?.cancel();
+    _searchController.clear();
+    setState(() {
+      search = '';
+      selectedOwner = null;
+    });
   }
 
   Query<Map<String, dynamic>> _query() {
@@ -53,113 +64,6 @@ class _JovenesPageState extends State<JovenesPage> {
     });
   }
 
-  Future<Map<String, String>> _loadLeaderNamesForExport() async {
-    if (!isAdmin(widget.leader.role)) {
-      return {widget.currentUser.uid: widget.leader.name};
-    }
-
-    final snap = await db.collection('leaders').get();
-    return {
-      for (final doc in snap.docs)
-        doc.id: safeString(doc.data(), 'name', 'Sin nombre'),
-    };
-  }
-
-  bool _exporting = false;
-  Future<void> _exportJovenesXlsx({String? leaderId}) async {
-    if (_exporting) return;
-    _exporting = true;
-    try {
-      Query<Map<String, dynamic>> query = db
-          .collection('jovenes')
-          .where('archived', isEqualTo: false);
-
-      if (leaderId != null) {
-        query = query.where('leaderId', isEqualTo: leaderId);
-      } else if (!isAdmin(widget.leader.role)) {
-        query = query.where('leaderId', isEqualTo: widget.currentUser.uid);
-      }
-
-      final snap = await query.get();
-      final leaderNames = await _loadLeaderNamesForExport();
-
-      final excel = Excel.createExcel();
-      final sheet = excel['Jovenes'];
-
-      final headers = [
-        'Nombre y apellido',
-        'Edad',
-        'Fecha de nacimiento',
-        'Telefono',
-        'Clase Nuevo',
-        'Clase Doctrina',
-        'Clase Maestro',
-        'Clase Liderazgo',
-        'Bautismo',
-        'Líder',
-        'LeaderId',
-      ];
-
-      for (int c = 0; c < headers.length; c++) {
-        sheet
-            .cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: 0))
-            .value = TextCellValue(
-          headers[c],
-        );
-      }
-
-      for (int i = 0; i < snap.docs.length; i++) {
-        final d = snap.docs[i].data();
-        final row = i + 1;
-        final values = [
-          safeString(d, 'nombre'),
-          _ageDisplay(d),
-          _formatAnyDate(d['fechaNacimiento']),
-          safeString(d, 'telefono'),
-          _boolToSiNo(d['claseNuevo']),
-          _boolToSiNo(d['claseDoctrina']),
-          _boolToSiNo(d['claseMaestro']),
-          _boolToSiNo(d['claseLiderazgo']),
-          _boolToSiNo(d['bautismo']),
-          _leaderDisplayName(d, leaderNames),
-          safeString(d, 'leaderId'),
-        ];
-
-        for (int c = 0; c < values.length; c++) {
-          sheet
-              .cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: row))
-              .value = TextCellValue(
-            values[c],
-          );
-        }
-      }
-
-      final bytes = excel.encode();
-      if (bytes == null) return;
-
-      final fileName = leaderId == null
-          ? (isAdmin(widget.leader.role)
-                ? 'jovenes_todos.xlsx'
-                : 'jovenes_mis_registros.xlsx')
-          : 'jovenes_${leaderId}_export.xlsx';
-
-      _downloadBytes(Uint8List.fromList(bytes), fileName);
-
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Exportación generada: $fileName')),
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(_errorMessage(e))));
-      }
-    } finally {
-      _exporting = false;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final mobile = MediaQuery.of(context).size.width < 900;
@@ -174,9 +78,21 @@ class _JovenesPageState extends State<JovenesPage> {
             SizedBox(
               width: mobile ? double.infinity : 320,
               child: TextField(
-                decoration: const InputDecoration(
+                controller: _searchController,
+                decoration: InputDecoration(
                   hintText: 'Nombre que empieza por…',
-                  prefixIcon: Icon(Icons.search),
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: _searchController.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Limpiar búsqueda',
+                          onPressed: () {
+                            _searchTimer?.cancel();
+                            _searchController.clear();
+                            setState(() => search = '');
+                          },
+                          icon: const Icon(Icons.close),
+                        ),
                 ),
                 onChanged: (v) {
                   _searchTimer?.cancel();
@@ -192,14 +108,18 @@ class _JovenesPageState extends State<JovenesPage> {
               spacing: 10,
               runSpacing: 10,
               children: [
-                OutlinedButton.icon(
-                  onPressed: kIsWeb ? () => _exportJovenesXlsx() : null,
-                  icon: const Icon(Icons.download),
-                  label: Text(
+                _ExcelExportButton(
+                  type: DataExportType.youth,
+                  query: _query(),
+                  leader: widget.leader,
+                  scope: [
                     isAdmin(widget.leader.role)
-                        ? 'Exportar .xlsx'
-                        : 'Exportar mis jóvenes',
-                  ),
+                        ? (selectedOwner == null
+                              ? 'Todos los líderes'
+                              : 'Líder seleccionado en la lista')
+                        : 'Mis jóvenes',
+                    if (search.isNotEmpty) 'Nombre que empieza por: $search',
+                  ].join(' · '),
                 ),
                 FilledButton.icon(
                   onPressed: () => _showJovenDialog(
@@ -235,6 +155,7 @@ class _JovenesPageState extends State<JovenesPage> {
                       Padding(
                         padding: const EdgeInsets.all(12),
                         child: DropdownButtonFormField<String>(
+                          key: ValueKey('youth-owner-${selectedOwner ?? ''}'),
                           initialValue: selectedOwner ?? '',
                           isExpanded: true,
                           decoration: const InputDecoration(
@@ -275,18 +196,42 @@ class _JovenesPageState extends State<JovenesPage> {
                               .toList();
 
                           if (docs.isEmpty) {
-                            return const Center(child: Text('No hay jóvenes.'));
+                            return Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.groups_outlined,
+                                      size: 40,
+                                      color: JVTheme.muted,
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Text(
+                                      search.isNotEmpty || selectedOwner != null
+                                          ? 'No hay jóvenes para estos filtros.'
+                                          : 'Todavía no hay jóvenes registrados.',
+                                      textAlign: TextAlign.center,
+                                    ),
+                                    if (search.isNotEmpty ||
+                                        selectedOwner != null)
+                                      TextButton(
+                                        onPressed: _clearFilters,
+                                        child: const Text('Limpiar filtros'),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            );
                           }
 
                           if (!mobile) {
                             return _JovenesDataTable(
                               docs: docs,
                               leaderNames: leaderNames,
-                              isAdminUser: isAdmin(widget.leader.role),
                               onHistory: (id, data) =>
                                   _openHistory(context, id, data),
-                              onExportLeader: (leaderId) =>
-                                  _exportJovenesXlsx(leaderId: leaderId),
                               onEdit: (id, data) => _showJovenDialog(
                                 context,
                                 currentUser: widget.currentUser,
@@ -331,46 +276,37 @@ class _JovenesPageState extends State<JovenesPage> {
                                         'Líder: $leaderName · Edad: ${_ageDisplay(data)} · ${_phoneDisplay(data)}',
                                       ),
                                       const SizedBox(height: 10),
-                                      Wrap(
-                                        spacing: 4,
-                                        runSpacing: 4,
+                                      Row(
                                         children: [
-                                          _ActionIcon(
-                                            icon: Icons.history,
-                                            tooltip: 'Historial',
-                                            onTap: () => _openHistory(
-                                              context,
-                                              d.id,
-                                              data,
-                                            ),
-                                          ),
-                                          if (isAdmin(widget.leader.role))
-                                            _ActionIcon(
-                                              icon:
-                                                  Icons.file_download_outlined,
-                                              tooltip: 'Exportar por líder',
-                                              onTap: () => _exportJovenesXlsx(
-                                                leaderId: safeString(
+                                          Expanded(
+                                            child: Align(
+                                              alignment: Alignment.centerLeft,
+                                              child: TextButton.icon(
+                                                onPressed: () => _openHistory(
+                                                  context,
+                                                  d.id,
                                                   data,
-                                                  'leaderId',
+                                                ),
+                                                icon: const Icon(
+                                                  Icons.person_outline,
+                                                ),
+                                                label: const Text(
+                                                  'Ver historial',
                                                 ),
                                               ),
                                             ),
-                                          _ActionIcon(
-                                            icon: Icons.edit_outlined,
-                                            tooltip: 'Editar',
-                                            onTap: () => _showJovenDialog(
+                                          ),
+                                          _RecordMenu(
+                                            label:
+                                                'Opciones de ${safeString(data, 'nombre')}',
+                                            onEdit: () => _showJovenDialog(
                                               context,
                                               currentUser: widget.currentUser,
                                               currentLeader: widget.leader,
                                               docId: d.id,
                                               initial: data,
                                             ),
-                                          ),
-                                          _ActionIcon(
-                                            icon: Icons.archive_outlined,
-                                            tooltip: 'Archivar',
-                                            onTap: () => _deleteDoc(
+                                            onArchive: () => _deleteDoc(
                                               'jovenes',
                                               d.id,
                                               context,
@@ -409,18 +345,14 @@ class _JovenesPageState extends State<JovenesPage> {
 class _JovenesDataTable extends StatelessWidget {
   final List<QueryDocumentSnapshot<Map<String, dynamic>>> docs;
   final Map<String, String> leaderNames;
-  final bool isAdminUser;
   final void Function(String id, Map<String, dynamic> data) onHistory;
-  final void Function(String leaderId) onExportLeader;
   final void Function(String id, Map<String, dynamic> data) onEdit;
   final void Function(String id) onDelete;
 
   const _JovenesDataTable({
     required this.docs,
     required this.leaderNames,
-    required this.isAdminUser,
     required this.onHistory,
-    required this.onExportLeader,
     required this.onEdit,
     required this.onDelete,
   });
@@ -470,27 +402,14 @@ class _JovenesDataTable extends StatelessWidget {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        IconButton(
-                          tooltip: 'Historial',
+                        TextButton(
                           onPressed: () => onHistory(d.id, data),
-                          icon: const Icon(Icons.history),
+                          child: const Text('Ver historial'),
                         ),
-                        if (isAdminUser)
-                          IconButton(
-                            tooltip: 'Exportar por líder',
-                            onPressed: () =>
-                                onExportLeader(safeString(data, 'leaderId')),
-                            icon: const Icon(Icons.file_download_outlined),
-                          ),
-                        IconButton(
-                          tooltip: 'Editar',
-                          onPressed: () => onEdit(d.id, data),
-                          icon: const Icon(Icons.edit_outlined),
-                        ),
-                        IconButton(
-                          tooltip: 'Archivar',
-                          onPressed: () => onDelete(d.id),
-                          icon: const Icon(Icons.archive_outlined),
+                        _RecordMenu(
+                          label: 'Opciones de ${safeString(data, 'nombre')}',
+                          onEdit: () => onEdit(d.id, data),
+                          onArchive: () => onDelete(d.id),
                         ),
                       ],
                     ),
@@ -513,27 +432,6 @@ class _JovenesDataTable extends StatelessWidget {
     ];
 
     return completed.isEmpty ? 'Sin clases registradas' : completed.join(', ');
-  }
-}
-
-class _ActionIcon extends StatelessWidget {
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  const _ActionIcon({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return IconButton.filledTonal(
-      onPressed: onTap,
-      tooltip: tooltip,
-      icon: Icon(icon),
-    );
   }
 }
 

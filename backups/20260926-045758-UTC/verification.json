@@ -1,0 +1,5 @@
+{
+  "status": "superseded",
+  "supersededBy": "20260927-020324-UTC",
+  "reason": "Initial restore identified a narrow-layout issue; final package includes the fix and passes standard tests."
+}

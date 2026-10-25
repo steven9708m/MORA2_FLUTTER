@@ -1,0 +1,47 @@
+{
+  "verifiedAt": "2026-09-27T02:13:57.214701+00:00",
+  "status": "verified",
+  "sourceFiles": 177,
+  "hostingFiles": 35,
+  "restoreDestination": ".verification/restore-final-20260927",
+  "sourceAndHostingHashesVerified": true,
+  "flutter": {
+    "version": "3.38.9",
+    "dart": "3.10.8",
+    "dependencies": "offline, enforce-lockfile",
+    "analysis": "passed",
+    "tests": 28,
+    "testCommand": "flutter test --no-pub",
+    "webBuild": "passed before packaging"
+  },
+  "backend": {
+    "node": "22.16.0",
+    "dependencies": "npm ci --offline --ignore-scripts",
+    "domainTests": 3,
+    "syntaxChecks": "passed",
+    "testedRestore": ".verification/restore-check-20260926",
+    "finalBackendFilesIdenticalBySha256": true
+  },
+  "backupTool": {
+    "python": "3.14.0",
+    "refusesExistingDestination": true,
+    "rejectsUnsafePaths": true,
+    "detectsArchiveCorruption": true
+  },
+  "hosting": {
+    "url": "https://grupo-juvenil-morados.web.app",
+    "mainDartJsSha256": "51b03f83c4238eb433517deeabdd80844247164e194e8c777e685796972a6820"
+  },
+  "notIncluded": [
+    "Firestore data",
+    "Authentication accounts",
+    "IAM",
+    "secrets",
+    "signing keys"
+  ],
+  "notRun": [
+    "Firestore/Functions emulator integration suite",
+    "native platform builds",
+    "fresh web build inside final restore directory"
+  ]
+}

@@ -15,12 +15,28 @@ class ActividadesPage extends StatefulWidget {
 }
 
 class _ActividadesPageState extends State<ActividadesPage> {
+  final _searchController = TextEditingController();
   String? selectedLeaderId;
   String? selectedZone;
   String search = '';
   String selectedStatus = 'todos';
   String selectedPeriod = 'todas';
   Future<QuerySnapshot<Map<String, dynamic>>>? _leadersFuture;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _clearFilters() => setState(() {
+    _searchController.clear();
+    search = '';
+    selectedStatus = 'todos';
+    selectedPeriod = 'todas';
+    selectedLeaderId = null;
+    selectedZone = null;
+  });
 
   @override
   void initState() {
@@ -32,145 +48,212 @@ class _ActividadesPageState extends State<ActividadesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final mobile = MediaQuery.of(context).size.width < 900;
-
+    final mobile = MediaQuery.of(context).size.width < 1100;
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: _activitiesStream(),
       builder: (context, snap) {
-        if (snap.hasError) {
-          return const Center(
-            child: Text('No se pudieron cargar las actividades.'),
-          );
-        }
         if (snap.hasError) return _ErrorState(_errorMessage(snap.error!));
         if (!snap.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
-
-        final docs = _sortActivitiesByProximity(
-          snap.data!.docs.where((doc) => doc.data()['archived'] != true),
-        );
+        final docs = _sortActivitiesByProximity(snap.data!.docs);
         final now = DateTime.now();
         final today = DateTime(now.year, now.month, now.day);
-        final upcomingDocs = docs.where((doc) {
+        bool upcoming(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
           final date = _extractDate(doc.data()['fecha']);
-          if (date == null) return false;
-          final normalized = DateTime(date.year, date.month, date.day);
-          return !normalized.isBefore(today);
-        }).toList();
-        final pastDocs = docs.where((doc) {
-          final date = _extractDate(doc.data()['fecha']);
-          if (date == null) return false;
-          final normalized = DateTime(date.year, date.month, date.day);
-          return normalized.isBefore(today);
-        }).toList();
-        final filteredDocs = docs.where((doc) {
+          return date != null &&
+              !DateTime(date.year, date.month, date.day).isBefore(today);
+        }
+
+        final next = docs
+            .where((d) => upcoming(d) && d.data()['estado'] != 'cerrada')
+            .firstOrNull;
+        final filtered = docs.where((doc) {
           final data = doc.data();
-          final matchesSearch =
-              search.isEmpty ||
-              safeString(data, 'nombre').toLowerCase().contains(search) ||
-              safeString(data, 'descripcion').toLowerCase().contains(search);
-          final status = safeString(data, 'estado', 'programada');
-          final matchesStatus =
-              selectedStatus == 'todos' || status == selectedStatus;
-          final date = _extractDate(data['fecha']);
-          final normalized = date == null
-              ? null
-              : DateTime(date.year, date.month, date.day);
-          final matchesPeriod =
-              selectedPeriod == 'todas' ||
-              (selectedPeriod == 'proximas' &&
-                  normalized != null &&
-                  !normalized.isBefore(today)) ||
-              (selectedPeriod == 'pasadas' &&
-                  normalized != null &&
-                  normalized.isBefore(today));
-          return matchesSearch && matchesStatus && matchesPeriod;
+          return (search.isEmpty ||
+                  safeString(data, 'nombre').toLowerCase().contains(search) ||
+                  safeString(
+                    data,
+                    'descripcion',
+                  ).toLowerCase().contains(search)) &&
+              (selectedStatus == 'todos' || data['estado'] == selectedStatus) &&
+              (selectedPeriod == 'todas' ||
+                  (selectedPeriod == 'proximas' && upcoming(doc)) ||
+                  (selectedPeriod == 'pasadas' &&
+                      _extractDate(data['fecha']) != null &&
+                      !upcoming(doc)));
         }).toList();
-        final nextActivity = upcomingDocs.isEmpty ? null : upcomingDocs.first;
-
-        final total = docs.length;
-        final activas = docs
-            .where((e) => safeString(e.data(), 'estado') == 'activa')
-            .length;
-
         return ListView(
           children: [
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Actividades y asistencia',
-                      style: TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'Consulta próximas actividades o recupera cualquier fecha pasada por año y mes.',
-                      style: TextStyle(color: Color(0xFF6B7280)),
-                    ),
-                    const SizedBox(height: 16),
-                    _ActivityHeroCard(
-                      nextActivity: nextActivity,
-                      upcomingCount: upcomingDocs.length,
-                    ),
-                    const SizedBox(height: 18),
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
+            const Text(
+              'Actividades y asistencia',
+              style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Organiza los encuentros y completa la asistencia.',
+              style: TextStyle(color: JVTheme.muted),
+            ),
+            const SizedBox(height: 18),
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                PopupMenuButton<String>(
+                  tooltip: 'Exportar Excel',
+                  child: const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        _MiniStatCard(
-                          label: 'Total',
-                          value: '$total',
-                          color: const Color(0xFF4F46E5),
-                        ),
-                        _MiniStatCard(
-                          label: 'Activas',
-                          value: '$activas',
-                          color: const Color(0xFF059669),
-                        ),
-                        _MiniStatCard(
-                          label: 'Próximas',
-                          value: '${upcomingDocs.length}',
-                          color: const Color(0xFF2563EB),
-                        ),
-                        _MiniStatCard(
-                          label: 'Pasadas',
-                          value: '${pastDocs.length}',
-                          color: const Color(0xFFB45309),
-                        ),
+                        Icon(Icons.download_outlined, size: 18),
+                        SizedBox(width: 8),
+                        Text('Exportar Excel'),
                       ],
+                    ),
+                  ),
+                  onSelected: (choice) {
+                    if (choice == 'activities') {
+                      final selectedSearch = search;
+                      final selectedState = selectedStatus;
+                      final period = selectedPeriod;
+                      _showCollectionExport(
+                        context,
+                        type: DataExportType.activities,
+                        query: db
+                            .collection('actividades')
+                            .where('archived', isEqualTo: false),
+                        leader: widget.leader,
+                        scope:
+                            'Estado: ${selectedState == 'todos' ? 'Todos' : _activityStatusLabel(selectedState)} · Período: ${{'todas': 'Todas', 'proximas': 'Próximas', 'pasadas': 'Pasadas'}[period]}${selectedSearch.isEmpty ? '' : ' · Búsqueda: $selectedSearch'}',
+                        include: (data) {
+                          final date = _extractDate(data['fecha']);
+                          final day = date == null
+                              ? null
+                              : DateTime(date.year, date.month, date.day);
+                          return (selectedSearch.isEmpty ||
+                                  safeString(
+                                    data,
+                                    'nombre',
+                                  ).toLowerCase().contains(selectedSearch) ||
+                                  safeString(
+                                    data,
+                                    'descripcion',
+                                  ).toLowerCase().contains(selectedSearch)) &&
+                              (selectedState == 'todos' ||
+                                  data['estado'] == selectedState) &&
+                              (period == 'todas' ||
+                                  (day != null &&
+                                      (period == 'proximas'
+                                          ? !day.isBefore(today)
+                                          : day.isBefore(today))));
+                        },
+                      );
+                      return;
+                    }
+                    showAttendanceExportDialog(
+                      context: context,
+                      firestore: db,
+                      activities: docs
+                          .map(
+                            (doc) => AttendanceExportActivity(
+                              id: doc.id,
+                              data: doc.data(),
+                            ),
+                          )
+                          .toList(),
+                      user: AttendanceExportUser(
+                        uid: widget.currentUser.uid,
+                        name: widget.leader.name,
+                        role: widget.leader.role,
+                        zone: widget.leader.zone,
+                      ),
+                    );
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(
+                      value: 'activities',
+                      child: Text('Listado de actividades'),
+                    ),
+                    PopupMenuItem(
+                      value: 'attendance',
+                      enabled: docs.isNotEmpty && kIsWeb,
+                      child: const Text('Reporte de asistencia'),
                     ),
                   ],
                 ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              alignment: WrapAlignment.spaceBetween,
-              children: [
-                SizedBox(
-                  width: mobile ? double.infinity : 320,
-                  child: TextField(
-                    decoration: const InputDecoration(
-                      hintText: 'Buscar actividad...',
-                      prefixIcon: Icon(Icons.search),
-                    ),
-                    onChanged: (value) =>
-                        setState(() => search = value.toLowerCase().trim()),
+                if (isAdmin(widget.leader.role))
+                  FilledButton.icon(
+                    onPressed: () => _showActividadDialog(context),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Nueva actividad'),
                   ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            TextField(
+              controller: _searchController,
+              decoration: InputDecoration(
+                hintText: 'Buscar actividad…',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _searchController.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Limpiar búsqueda',
+                        onPressed: () => setState(() {
+                          _searchController.clear();
+                          search = '';
+                        }),
+                        icon: const Icon(Icons.close),
+                      ),
+              ),
+              onChanged: (value) =>
+                  setState(() => search = value.toLowerCase().trim()),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final period in {
+                  'todas': 'Todas',
+                  'proximas': 'Próximas',
+                  'pasadas': 'Pasadas',
+                }.entries)
+                  ChoiceChip(
+                    label: Text(period.value),
+                    selected: selectedPeriod == period.key,
+                    onSelected: (_) =>
+                        setState(() => selectedPeriod = period.key),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Card(
+              child: ExpansionTile(
+                title: const Text('Filtros y opciones'),
+                subtitle: Text(
+                  [
+                        if (selectedStatus != 'todos')
+                          _activityStatusLabel(selectedStatus),
+                        if (selectedLeaderId != null) 'Líder seleccionado',
+                        if (selectedZone != null) selectedZone!,
+                      ].join(' · ').isEmpty
+                      ? 'Estado y alcance de la asistencia'
+                      : [
+                          if (selectedStatus != 'todos')
+                            _activityStatusLabel(selectedStatus),
+                          if (selectedLeaderId != null) 'Líder seleccionado',
+                          if (selectedZone != null) selectedZone!,
+                        ].join(' · '),
                 ),
-                SizedBox(
-                  width: mobile ? double.infinity : 220,
-                  child: DropdownButtonFormField<String>(
+                childrenPadding: const EdgeInsets.all(16),
+                children: [
+                  DropdownButtonFormField<String>(
+                    key: ValueKey('activity-status-$selectedStatus'),
                     initialValue: selectedStatus,
+                    isExpanded: true,
                     decoration: const InputDecoration(labelText: 'Estado'),
                     items: const [
                       DropdownMenuItem(value: 'todos', child: Text('Todos')),
@@ -187,261 +270,125 @@ class _ActividadesPageState extends State<ActividadesPage> {
                     onChanged: (value) =>
                         setState(() => selectedStatus = value ?? 'todos'),
                   ),
-                ),
-                OutlinedButton.icon(
-                  onPressed: docs.isEmpty
-                      ? null
-                      : () => showAttendanceExportDialog(
-                          context: context,
-                          firestore: db,
-                          activities: docs
-                              .map(
-                                (doc) => AttendanceExportActivity(
-                                  id: doc.id,
-                                  data: doc.data(),
-                                ),
-                              )
-                              .toList(),
-                          user: AttendanceExportUser(
-                            uid: widget.currentUser.uid,
-                            name: widget.leader.name,
-                            role: widget.leader.role,
-                            zone: widget.leader.zone,
-                          ),
-                        ),
-                  icon: const Icon(Icons.table_view_outlined),
-                  label: const Text('Exportar asistencia'),
-                ),
-                if (isAdmin(widget.leader.role))
-                  FilledButton.icon(
-                    onPressed: () => _showActividadDialog(context),
-                    icon: const Icon(Icons.add),
-                    label: const Text('Nueva actividad'),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  ChoiceChip(
-                    selected: selectedPeriod == 'todas',
-                    avatar: const Icon(
-                      Icons.calendar_view_month_outlined,
-                      size: 18,
+                  if (isAdmin(widget.leader.role)) ...[
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Estos filtros se aplican al abrir la asistencia.',
                     ),
-                    label: Text('Todas · $total'),
-                    onSelected: (_) => setState(() => selectedPeriod = 'todas'),
-                  ),
-                  ChoiceChip(
-                    selected: selectedPeriod == 'proximas',
-                    avatar: const Icon(Icons.upcoming_outlined, size: 18),
-                    label: Text('Próximas · ${upcomingDocs.length}'),
-                    onSelected: (_) =>
-                        setState(() => selectedPeriod = 'proximas'),
-                  ),
-                  ChoiceChip(
-                    selected: selectedPeriod == 'pasadas',
-                    avatar: const Icon(Icons.history, size: 18),
-                    label: Text('Pasadas · ${pastDocs.length}'),
-                    onSelected: (_) =>
-                        setState(() => selectedPeriod = 'pasadas'),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  Chip(
-                    avatar: const Icon(Icons.view_list_outlined, size: 18),
-                    label: Text('${filteredDocs.length} visibles'),
-                  ),
-                  Chip(
-                    avatar: const Icon(Icons.sort_outlined, size: 18),
-                    label: Text(
-                      selectedPeriod == 'proximas'
-                          ? 'Más cercana a más lejana'
-                          : 'Más reciente a más antigua',
-                    ),
-                  ),
-                  if (selectedStatus != 'todos')
-                    Chip(
-                      avatar: const Icon(Icons.filter_alt_outlined, size: 18),
-                      label: Text(
-                        'Estado: ${_activityStatusLabel(selectedStatus)}',
-                      ),
-                    ),
-                  if (search.isNotEmpty)
-                    const Chip(
-                      avatar: Icon(Icons.search, size: 18),
-                      label: Text('Búsqueda aplicada'),
-                    ),
-                ],
-              ),
-            ),
-            if (isAdmin(widget.leader.role)) ...[
-              const SizedBox(height: 14),
-              FutureBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                future: _leadersFuture,
-                builder: (context, leaderSnap) {
-                  final leaders = leaderSnap.data?.docs ?? [];
-                  return Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Row(
-                            children: [
-                              Icon(
-                                Icons.tune_outlined,
-                                color: Color(0xFF4F46E5),
+                    const SizedBox(height: 12),
+                    FutureBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                      future: _leadersFuture,
+                      builder: (context, leaders) {
+                        if (leaders.hasError) {
+                          return const _EmptyData(
+                            'No se pudieron cargar los líderes.',
+                          );
+                        }
+                        if (!leaders.hasData) {
+                          return const LinearProgressIndicator();
+                        }
+                        return Column(
+                          children: [
+                            DropdownButtonFormField<String>(
+                              key: ValueKey(
+                                'attendance-leader-${selectedLeaderId ?? ''}',
                               ),
-                              SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  'Contexto para asistencia',
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                                ),
+                              initialValue: selectedLeaderId ?? '',
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Líder para asistencia',
                               ),
-                            ],
-                          ),
-                          const SizedBox(height: 14),
-                          Wrap(
-                            spacing: 12,
-                            runSpacing: 12,
-                            children: [
-                              SizedBox(
-                                width: mobile ? double.infinity : 240,
-                                child: DropdownButtonFormField<String?>(
-                                  initialValue: selectedLeaderId,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Líder para asistencia',
-                                  ),
-                                  items: [
-                                    const DropdownMenuItem<String?>(
-                                      value: null,
-                                      child: Text('Todos'),
-                                    ),
-                                    ...leaders.map(
-                                      (e) => DropdownMenuItem<String?>(
-                                        value: e.id,
-                                        child: Text(
-                                          safeString(
-                                            e.data(),
-                                            'name',
-                                            'Sin nombre',
-                                          ),
-                                        ),
+                              items: [
+                                const DropdownMenuItem(
+                                  value: '',
+                                  child: Text('Todos'),
+                                ),
+                                for (final doc in leaders.data!.docs)
+                                  DropdownMenuItem(
+                                    value: doc.id,
+                                    child: Text(
+                                      safeString(
+                                        doc.data(),
+                                        'name',
+                                        'Sin nombre',
                                       ),
                                     ),
-                                  ],
-                                  onChanged: (value) =>
-                                      setState(() => selectedLeaderId = value),
-                                ),
-                              ),
-                              SizedBox(
-                                width: mobile ? double.infinity : 240,
-                                child: DropdownButtonFormField<String?>(
-                                  initialValue: selectedZone,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Zona para asistencia',
                                   ),
-                                  items: [
-                                    const DropdownMenuItem<String?>(
-                                      value: null,
-                                      child: Text('Todas'),
-                                    ),
-                                    ...leaders
+                              ],
+                              onChanged: (value) => setState(
+                                () => selectedLeaderId = value == ''
+                                    ? null
+                                    : value,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            DropdownButtonFormField<String>(
+                              key: ValueKey(
+                                'attendance-zone-${selectedZone ?? ''}',
+                              ),
+                              initialValue: selectedZone ?? '',
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Zona para asistencia',
+                              ),
+                              items: [
+                                const DropdownMenuItem(
+                                  value: '',
+                                  child: Text('Todas'),
+                                ),
+                                for (final zone
+                                    in leaders.data!.docs
                                         .map(
-                                          (e) => _normalizeLeaderZone(
-                                            safeString(e.data(), 'zone'),
+                                          (doc) => _normalizeLeaderZone(
+                                            safeString(doc.data(), 'zone'),
                                           ),
                                         )
                                         .where((zone) => zone.isNotEmpty)
-                                        .toSet()
-                                        .map(
-                                          (zone) => DropdownMenuItem<String?>(
-                                            value: zone,
-                                            child: Text(zone),
-                                          ),
-                                        ),
-                                  ],
-                                  onChanged: (value) =>
-                                      setState(() => selectedZone = value),
-                                ),
+                                        .toSet())
+                                  DropdownMenuItem(
+                                    value: zone,
+                                    child: Text(zone),
+                                  ),
+                              ],
+                              onChanged: (value) => setState(
+                                () => selectedZone = value == '' ? null : value,
                               ),
-                            ],
-                          ),
-                        ],
-                      ),
+                            ),
+                          ],
+                        );
+                      },
                     ),
-                  );
-                },
-              ),
-            ],
-            const SizedBox(height: 14),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const ListTile(
-                      contentPadding: EdgeInsets.symmetric(horizontal: 4),
-                      leading: CircleAvatar(
-                        backgroundColor: Color(0xFFEDEBFF),
-                        child: Icon(
-                          Icons.calendar_month_outlined,
-                          color: Color(0xFF4F46E5),
-                        ),
-                      ),
-                      title: Text(
-                        'Calendario de actividades',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                      subtitle: Text(
-                        'Abre un año, luego un mes y selecciona la actividad para registrar asistencia.',
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    if (filteredDocs.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 30),
-                        child: Center(
-                          child: Text(
-                            docs.isEmpty
-                                ? 'No hay actividades registradas.'
-                                : 'No hay actividades para los filtros seleccionados.',
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      )
-                    else
-                      _buildActivityArchive(
-                        context,
-                        filteredDocs,
-                        nextActivity?.id,
-                        mobile,
-                      ),
                   ],
-                ),
+                ],
               ),
             ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${filtered.length} ${filtered.length == 1 ? 'actividad' : 'actividades'}',
+                    style: const TextStyle(color: JVTheme.muted),
+                  ),
+                ),
+                if (search.isNotEmpty ||
+                    selectedStatus != 'todos' ||
+                    selectedPeriod != 'todas' ||
+                    selectedLeaderId != null ||
+                    selectedZone != null)
+                  TextButton(
+                    onPressed: _clearFilters,
+                    child: const Text('Limpiar filtros'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (filtered.isEmpty)
+              const _EmptyData(
+                'No hay actividades para los filtros seleccionados.',
+              )
+            else
+              _buildActivityArchive(context, filtered, next?.id, mobile),
           ],
         );
       },
@@ -645,226 +592,53 @@ class _ActividadesPageState extends State<ActividadesPage> {
   ) {
     final data = d.data();
     final status = safeString(data, 'estado', 'programada');
-    final relativeDate = _formatRelativeActivityDate(data['fecha']);
-    final activityDate = _extractDate(data['fecha']);
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final isPast =
-        activityDate != null &&
-        DateTime(
-          activityDate.year,
-          activityDate.month,
-          activityDate.day,
-        ).isBefore(today);
-    final attendanceLabel = isPast
-        ? 'Registrar asistencia'
-        : 'Abrir asistencia';
-
-    if (mobile) {
-      return Card(
-        elevation: 0,
-        color: isNextActivity ? const Color(0xFFFCFBFF) : Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(
-            color: isNextActivity
-                ? const Color(0xFFBBA7F7)
-                : const Color(0xFFE8EAF1),
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (isNextActivity) ...[
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEDE6FF),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: const Text(
-                    'Más cercana',
-                    style: TextStyle(
-                      color: Color(0xFF6A3EC5),
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ],
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEDE6FF),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Icon(
-                      Icons.event_note,
-                      color: _activityStatusColor(status),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      safeString(data, 'nombre', 'Actividad'),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 17,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  _ActivityStatusChip(status: status),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  _ActivityInfoPill(
-                    icon: Icons.schedule,
-                    label: relativeDate,
-                    tone: _activityStatusColor(status),
-                  ),
-                  if (_formatAnyDate(data['fecha']).isNotEmpty)
-                    _ActivityInfoPill(
-                      icon: Icons.calendar_today_outlined,
-                      label: _formatAnyDate(data['fecha']),
-                      tone: const Color(0xFF2563EB),
-                    ),
-                ],
-              ),
-              if (safeString(data, 'descripcion').isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    _truncateText(safeString(data, 'descripcion')),
-                    style: const TextStyle(color: Colors.black87, height: 1.4),
-                  ),
-                ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  FilledButton.tonalIcon(
-                    onPressed: () => _openAttendance(context, d.id, data),
-                    icon: const Icon(Icons.how_to_reg),
-                    label: Text(attendanceLabel),
-                  ),
-                  if (isAdmin(widget.leader.role))
-                    IconButton.filledTonal(
-                      onPressed: () => _showActividadDialog(
-                        context,
-                        docId: d.id,
-                        initial: data,
-                      ),
-                      icon: const Icon(Icons.edit_outlined),
-                    ),
-                  if (isAdmin(widget.leader.role))
-                    IconButton.filledTonal(
-                      onPressed: () => _deleteDoc('actividades', d.id, context),
-                      icon: const Icon(Icons.archive_outlined),
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      leading: CircleAvatar(
-        backgroundColor: const Color(0xFFEDE6FF),
-        child: Icon(Icons.event_note, color: _activityStatusColor(status)),
-      ),
+      contentPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+      onTap: () => _openAttendance(context, d.id, data),
       title: Text(
         safeString(data, 'nombre', 'Actividad'),
-        style: const TextStyle(fontWeight: FontWeight.w800),
+        style: const TextStyle(fontWeight: FontWeight.w700),
       ),
       subtitle: Padding(
-        padding: const EdgeInsets.only(top: 4),
+        padding: const EdgeInsets.only(top: 6),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (isNextActivity)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEDE6FF),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: const Text(
-                      'Más cercana',
-                      style: TextStyle(
-                        color: Color(0xFF6A3EC5),
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                Text(
-                  '${_formatAnyDate(data["fecha"])} · $relativeDate',
-                  style: const TextStyle(
-                    color: Colors.black54,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
             Text(
-              _truncateText(
-                safeString(data, 'descripcion', 'Sin descripción'),
-                maxLength: 90,
+              '${_formatAnyDate(data['fecha'])} · ${_activityStatusLabel(status)}',
+            ),
+            if (safeString(data, 'descripcion').isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(
+                  safeString(data, 'descripcion'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
+            if (isNextActivity)
+              const Text(
+                'Próximo encuentro',
+                style: TextStyle(color: JVTheme.primary),
+              ),
+            const SizedBox(height: 4),
+            Text(
+              status == 'cerrada'
+                  ? 'Consultar asistencia'
+                  : 'Completar asistencia',
+              style: const TextStyle(color: JVTheme.primary),
             ),
           ],
         ),
       ),
-      trailing: Wrap(
-        spacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          _ActivityStatusChip(status: status),
-          FilledButton.tonalIcon(
-            onPressed: () => _openAttendance(context, d.id, data),
-            icon: const Icon(Icons.how_to_reg),
-            label: Text(attendanceLabel),
-          ),
-          if (isAdmin(widget.leader.role))
-            IconButton(
-              tooltip: 'Editar actividad',
-              onPressed: () =>
+      trailing: isAdmin(widget.leader.role)
+          ? _RecordMenu(
+              label: 'Opciones de ${safeString(data, 'nombre', 'actividad')}',
+              onEdit: () =>
                   _showActividadDialog(context, docId: d.id, initial: data),
-              icon: const Icon(Icons.edit_outlined),
-            ),
-          if (isAdmin(widget.leader.role))
-            IconButton(
-              tooltip: 'Archivar actividad',
-              onPressed: () => _deleteDoc('actividades', d.id, context),
-              icon: const Icon(Icons.archive_outlined),
-            ),
-        ],
-      ),
+              onArchive: () => _deleteDoc('actividades', d.id, context),
+            )
+          : const Icon(Icons.chevron_right),
     );
   }
 

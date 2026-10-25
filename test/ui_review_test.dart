@@ -15,6 +15,7 @@ import 'package:grupo_juvenil_morados/app.dart';
 import 'package:grupo_juvenil_morados/app_theme.dart';
 import 'package:grupo_juvenil_morados/data/app_services.dart';
 import 'package:grupo_juvenil_morados/ui/async_editor.dart';
+import 'package:grupo_juvenil_morados/ui/data_export_dialog.dart';
 
 class _User extends Fake implements User {
   @override
@@ -72,11 +73,21 @@ Future<void> seed() async {
       'bautismo': false,
     });
   }
+  final now = DateTime.now();
+  final activityDate = DateTime.utc(now.year, now.month, now.day);
   await db.doc('actividades/activity').set({
     'nombre': 'Encuentro juvenil',
     'descripcion': 'Una tarde para compartir y crecer juntos.',
-    'fecha': Timestamp.fromDate(DateTime.utc(2026, 9, 5)),
+    'fecha': Timestamp.fromDate(activityDate),
     'estado': 'activa',
+    'archived': false,
+  });
+  await db.doc('asistencias/activity:young-0').set({
+    'activityId': 'activity',
+    'jovenId': 'young-0',
+    'leaderId': 'admin',
+    'activityDate': activityDate.toIso8601String().substring(0, 10),
+    'attended': true,
     'archived': false,
   });
 }
@@ -97,6 +108,355 @@ Future<void> screenshot(WidgetTester tester, String name) async {
 }
 
 void main() {
+  testWidgets('admin mobile lists keep details and actions usable', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 760);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await seed();
+    await appServices.firestore.doc('leaders/second').set({
+      'name': 'Ana Pérez',
+      'email': 'ana@example.com',
+      'role': 'leader',
+      'status': 'inactivo',
+      'zone': 'Zona 2',
+    });
+    await appServices.firestore.doc('reportes/report').set({
+      'fecha': Timestamp.fromDate(DateTime.utc(2026, 10, 1)),
+      'semana': 'Semana 1',
+      'asistencia': 12,
+      'observaciones': 'Visita al grupo',
+      'leaderId': 'admin',
+      'archived': false,
+      'createdAt': Timestamp.now(),
+    });
+    await tester.pumpWidget(
+      const RepaintBoundary(key: ValueKey('capture'), child: JVApp()),
+    );
+    await tester.pumpAndSettle();
+    final router = GoRouter.of(tester.element(find.byType(HomeShell)));
+
+    router.go('/lideres');
+    await tester.pumpAndSettle();
+    expect(find.text('Ana Pérez'), findsOneWidget);
+    expect(find.text('Inactivo'), findsOneWidget);
+    expect(find.byTooltip('Opciones de Ana Pérez'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await screenshot(tester, 'leaders-400');
+    await tester.tap(find.byTooltip('Opciones de Ana Pérez'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Editar líder y estado'));
+    await tester.pumpAndSettle();
+    expect(find.text('Editar líder'), findsOneWidget);
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+
+    router.go('/reportes');
+    await tester.pumpAndSettle();
+    expect(find.text('Nuevo reporte'), findsOneWidget);
+    expect(find.text('Reporte · 2026-10-01'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await screenshot(tester, 'reports-400');
+    await tester.tap(find.byTooltip('Opciones de Reporte · 2026-10-01'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Editar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Editar reporte'), findsOneWidget);
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+
+    router.go('/configuracion');
+    await tester.pumpAndSettle();
+    expect(find.byType(ConfiguracionPage), findsOneWidget);
+    await tester.drag(find.byType(ListView).last, const Offset(0, -650));
+    await tester.pumpAndSettle();
+    expect(find.text('Cerrar sesión'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await screenshot(tester, 'settings-400');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('activity filters can be reset after an empty search', (
+    tester,
+  ) async {
+    await seed();
+    await tester.pumpWidget(const JVApp());
+    await tester.pumpAndSettle();
+    GoRouter.of(tester.element(find.byType(HomeShell))).go('/actividades');
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'sin coincidencias');
+    await tester.pumpAndSettle();
+    expect(find.text('0 actividades'), findsOneWidget);
+    await tester.tap(find.text('Limpiar filtros'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 actividad'), findsWidgets);
+    expect(
+      tester.widget<TextField>(find.byType(TextField).first).controller!.text,
+      isEmpty,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('youth search offers a way back from no results', (tester) async {
+    await seed();
+    await tester.pumpWidget(const JVApp());
+    await tester.pumpAndSettle();
+    GoRouter.of(tester.element(find.byType(HomeShell))).go('/jovenes');
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'nadie');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.text('No hay jóvenes para estos filtros.'), findsOneWidget);
+    await tester.tap(find.text('Limpiar filtros'));
+    await tester.pumpAndSettle();
+    expect(find.text('Joven 29'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField).first).controller!.text,
+      isEmpty,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  for (final role in ['admin', 'leader']) {
+    testWidgets('mobile navigation and attendance filters work for $role', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await seed();
+      await appServices.firestore.doc('leaders/admin').update({'role': role});
+      await appServices.firestore.doc('asistencias/activity:young-1').set({
+        'activityId': 'activity',
+        'jovenId': 'young-1',
+        'leaderId': 'admin',
+        'attended': false,
+        'archived': false,
+      });
+      await tester.pumpWidget(const JVApp());
+      await tester.pumpAndSettle();
+      final navigation = find.byType(NavigationBar);
+      await tester.tap(
+        find.descendant(of: navigation, matching: find.text('Jóvenes')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(JovenesPage), findsOneWidget);
+      await tester.tap(
+        find.descendant(of: navigation, matching: find.text('Más')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(Drawer),
+          matching: find.text('Líderes'),
+        ),
+        role == 'admin' ? findsOneWidget : findsNothing,
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byType(Drawer),
+          matching: find.text('Reportes'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ReportesPage), findsOneWidget);
+      final router = GoRouter.of(tester.element(find.byType(HomeShell)));
+      router.go('/actividades/activity');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('28 pendientes'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mostrando 28 de 30 jóvenes'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Joven 00');
+      await tester.pumpAndSettle();
+      expect(find.text('Mostrando 0 de 30 jóvenes'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.ancestor(
+                of: find.text('Presentes visibles (0)'),
+                matching: find.byWidgetPredicate(
+                  (widget) => widget is FilledButton,
+                ),
+              ),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(find.byTooltip('Limpiar búsqueda'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mostrando 28 de 30 jóvenes'), findsOneWidget);
+      await tester.tap(find.text('1 ausentes'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mostrando 1 de 30 jóvenes'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Joven 01');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Presentes visibles (1)'));
+      await tester.tap(find.text('Presentes visibles (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Marcar 1 jóvenes como presentes'), findsOneWidget);
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Limpiar filtros'));
+      await tester.tap(find.text('Limpiar filtros'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mostrando 30 de 30 jóvenes'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    });
+  }
+
+  testWidgets(
+    'exports are available for activities, reports, records and leaders',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await seed();
+      for (final collection in ['registros', 'reportes']) {
+        await appServices.firestore.collection(collection).doc('one').set({
+          'titulo': 'Registro',
+          'fecha': Timestamp.now(),
+          'semana': 'Semana 1',
+          'leaderId': 'admin',
+          'archived': false,
+          'createdAt': Timestamp.now(),
+        });
+      }
+      await tester.pumpWidget(const JVApp());
+      await tester.pumpAndSettle();
+      final router = GoRouter.of(tester.element(find.byType(HomeShell)));
+      for (final entry in {
+        'actividades': 'activities',
+        'registros': 'records',
+        'reportes': 'reports',
+        'lideres': 'leaders',
+      }.entries) {
+        router.go('/${entry.key}');
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Exportar Excel'));
+        await tester.pumpAndSettle();
+        if (entry.key == 'actividades') {
+          expect(find.text('Reporte de asistencia'), findsOneWidget);
+          await tester.tap(find.text('Listado de actividades'));
+          await tester.pumpAndSettle();
+        }
+        final dialog = tester.widget<DataExportDialog>(
+          find.byType(DataExportDialog),
+        );
+        expect(dialog.type.name, entry.value);
+        final rows = await dialog.load();
+        expect(rows, hasLength(1));
+        if (['records', 'reports'].contains(entry.value)) {
+          expect(rows.single['leaderName'], 'María López');
+        }
+        await tester.tap(find.text('Cancelar'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+  testWidgets('youth export honors leader ownership and name search', (
+    tester,
+  ) async {
+    await seed();
+    await appServices.firestore.doc('leaders/admin').update({'role': 'leader'});
+    await appServices.firestore.doc('jovenes/other').set({
+      'nombre': 'Joven 01 ajeno',
+      'searchName': 'joven 01 ajeno',
+      'leaderId': 'other',
+      'archived': false,
+      'createdAt': Timestamp.now(),
+    });
+    await tester.pumpWidget(const JVApp());
+    await tester.pumpAndSettle();
+    GoRouter.of(tester.element(find.byType(HomeShell))).go('/jovenes');
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'Joven 0');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Exportar Excel'));
+    await tester.pumpAndSettle();
+    final dialog = tester.widget<DataExportDialog>(
+      find.byType(DataExportDialog),
+    );
+    expect(dialog.scope, contains('Mis jóvenes'));
+    expect(dialog.scope, contains('joven 0'));
+    final rows = await dialog.load();
+    expect(rows, hasLength(10));
+    expect(rows.every((r) => r['leaderId'] == 'admin'), isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+  testWidgets(
+    'leader pending counts update live and exclude another leader roster',
+    (tester) async {
+      await seed();
+      final db = appServices.firestore;
+      await db.doc('leaders/admin').update({'role': 'leader'});
+      await db.doc('jovenes/other').set({
+        'leaderId': 'other',
+        'archived': false,
+      });
+      await tester.pumpWidget(const JVApp());
+      await tester.pumpAndSettle();
+      expect(find.textContaining('29 sin marcar'), findsOneWidget);
+      await db.doc('asistencias/activity:young-1').set({
+        'activityId': 'activity',
+        'jovenId': 'young-1',
+        'leaderId': 'admin',
+        'attended': false,
+      });
+      await tester.pumpAndSettle();
+      expect(find.textContaining('28 sin marcar'), findsOneWidget);
+      await db.doc('asistencias/activity:young-0').update({'archived': true});
+      await tester.pumpAndSettle();
+      expect(find.textContaining('29 sin marcar'), findsOneWidget);
+      await db.doc('actividades/activity').update({'estado': 'cerrada'});
+      await tester.pumpAndSettle();
+      expect(find.textContaining('sin marcar'), findsNothing);
+      expect(
+        find.text('No hay actividades abiertas recientes para revisar.'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+  test(
+    'shared queries distinguish different filters under the same key',
+    () async {
+      await seed();
+      final db = appServices.firestore;
+      final owned = appServices.watch(
+        'people',
+        db.collection('jovenes').where('leaderId', isEqualTo: 'admin'),
+      );
+      final other = appServices.watch(
+        'people',
+        db.collection('jovenes').where('leaderId', isEqualTo: 'other'),
+      );
+      final results = await Future.wait([owned.first, other.first]);
+      expect(results[0].size, 30);
+      expect(results[1].size, 0);
+    },
+  );
   setUpAll(() async {
     const fontPath = String.fromEnvironment('REVIEW_FONT_PATH');
     if (fontPath.isEmpty) return;
@@ -202,6 +562,34 @@ void main() {
     expect(find.byType(AsyncEditor), findsNothing);
   });
   for (final width in [360.0, 768.0, 1440.0]) {
+    testWidgets('leader dashboard stays useful at width $width', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await seed();
+      await appServices.firestore.doc('leaders/admin').update({
+        'role': 'leader',
+      });
+      await tester.pumpWidget(const JVApp());
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Líderes activos'), findsNothing);
+      expect(find.text('Participación del grupo'), findsNothing);
+      await tester.ensureVisible(find.textContaining('29 sin marcar'));
+      expect(find.textContaining('29 sin marcar'), findsOneWidget);
+      await tester.tap(find.textContaining('29 sin marcar'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<AsistenciaPage>(find.byType(AsistenciaPage)).activityId,
+        'activity',
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    });
     testWidgets('dashboard and youth adapt at width $width', (tester) async {
       tester.view.physicalSize = Size(width, 900);
       tester.view.devicePixelRatio = 1;
@@ -213,6 +601,26 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      expect(find.text('Accesos rápidos'), findsNothing);
+      expect(find.byTooltip('Actualizar indicadores'), findsOneWidget);
+      await tester.tap(find.text('Ver actividades'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ActividadesPage), findsOneWidget);
+      await screenshot(tester, 'activities-${width.toInt()}');
+      await tester.ensureVisible(
+        find.byTooltip('Opciones de Encuentro juvenil'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Opciones de Encuentro juvenil'));
+      await tester.pumpAndSettle();
+      expect(find.text('Archivar'), findsOneWidget);
+      await tester.tap(find.text('Editar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Editar actividad'), findsOneWidget);
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      GoRouter.of(tester.element(find.byType(HomeShell))).go('/dashboard');
+      await tester.pumpAndSettle();
       await screenshot(tester, 'dashboard-${width.toInt()}');
       // Exercise real routes without relying on a particular menu layout.
       final context = tester.element(find.byType(HomeShell));
@@ -221,6 +629,25 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await screenshot(tester, 'youth-${width.toInt()}');
+      await tester.tap(find.text('Exportar Excel'));
+      await tester.pumpAndSettle();
+      final exportDialog = tester.widget<DataExportDialog>(
+        find.byType(DataExportDialog),
+      );
+      expect(await exportDialog.load(), hasLength(30));
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      final personMenu = find.byTooltip('Opciones de Joven 29');
+      await tester.ensureVisible(personMenu);
+      await tester.pumpAndSettle();
+      await tester.tap(personMenu);
+      await tester.pumpAndSettle();
+      expect(find.text('Archivar'), findsOneWidget);
+      await tester.tap(find.text('Editar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Editar joven'), findsOneWidget);
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
       expect(find.textContaining('Página 1'), findsOneWidget);
       await tester.tap(find.byTooltip('Página siguiente'));
       await tester.pumpAndSettle();
@@ -228,7 +655,7 @@ void main() {
       shell.go('/actividades/activity');
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.text('30 pendientes'), findsOneWidget);
+      expect(find.text('29 pendientes'), findsOneWidget);
       await screenshot(tester, 'attendance-${width.toInt()}');
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();

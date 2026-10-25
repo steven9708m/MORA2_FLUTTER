@@ -19,12 +19,16 @@ class AsistenciaPage extends StatefulWidget {
   State<AsistenciaPage> createState() => _AsistenciaPageState();
 }
 
+enum _AttendanceFilter { all, pending, present, absent }
+
 class _AsistenciaPageState extends State<AsistenciaPage> {
   late Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>> _people;
   late Stream<QuerySnapshot<Map<String, dynamic>>> _attendance;
   final Set<String> _saving = {};
   final Map<String, String> _errors = {};
   String search = '';
+  final _searchController = TextEditingController();
+  _AttendanceFilter _filter = _AttendanceFilter.all;
   bool bulkSaving = false;
   bool get readOnly =>
       widget.activityData['archived'] == true ||
@@ -35,6 +39,18 @@ class _AsistenciaPageState extends State<AsistenciaPage> {
     super.initState();
     _load();
   }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _clearFilters() => setState(() {
+    _searchController.clear();
+    search = '';
+    _filter = _AttendanceFilter.all;
+  });
 
   void _load() {
     _people = _loadPeople();
@@ -120,11 +136,11 @@ class _AsistenciaPageState extends State<AsistenciaPage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Marcar ${docs.length} jóvenes'),
+        title: Text(
+          'Marcar ${docs.length} jóvenes como ${value ? 'presentes' : 'ausentes'}',
+        ),
         content: Text(
-          value
-              ? 'Los jóvenes visibles quedarán presentes.'
-              : 'Los jóvenes visibles quedarán ausentes.',
+          'Se actualizarán únicamente los ${docs.length} jóvenes que coinciden con la búsqueda y el filtro actuales. Esta acción reemplaza su asistencia registrada.',
         ),
         actions: [
           TextButton(
@@ -211,6 +227,16 @@ class _AsistenciaPageState extends State<AsistenciaPage> {
             final all = people.data!;
             final visible = all
                 .where(
+                  (doc) => switch (_filter) {
+                    _AttendanceFilter.all => true,
+                    _AttendanceFilter.pending => records[doc.id] == null,
+                    _AttendanceFilter.present =>
+                      records[doc.id]?.attended == true,
+                    _AttendanceFilter.absent =>
+                      records[doc.id]?.attended == false,
+                  },
+                )
+                .where(
                   (doc) =>
                       search.isEmpty ||
                       safeString(
@@ -248,9 +274,34 @@ class _AsistenciaPageState extends State<AsistenciaPage> {
                               spacing: 8,
                               runSpacing: 8,
                               children: [
-                                Chip(label: Text('$present presentes')),
-                                Chip(label: Text('$absent ausentes')),
-                                Chip(
+                                ChoiceChip(
+                                  label: Text('Todos (${all.length})'),
+                                  selected: _filter == _AttendanceFilter.all,
+                                  onSelected: (_) => setState(
+                                    () => _filter = _AttendanceFilter.all,
+                                  ),
+                                ),
+                                ChoiceChip(
+                                  label: Text('$present presentes'),
+                                  selected:
+                                      _filter == _AttendanceFilter.present,
+                                  onSelected: (_) => setState(
+                                    () => _filter = _AttendanceFilter.present,
+                                  ),
+                                ),
+                                ChoiceChip(
+                                  label: Text('$absent ausentes'),
+                                  selected: _filter == _AttendanceFilter.absent,
+                                  onSelected: (_) => setState(
+                                    () => _filter = _AttendanceFilter.absent,
+                                  ),
+                                ),
+                                ChoiceChip(
+                                  selected:
+                                      _filter == _AttendanceFilter.pending,
+                                  onSelected: (_) => setState(
+                                    () => _filter = _AttendanceFilter.pending,
+                                  ),
                                   label: Text(
                                     '${all.length - present - absent} pendientes',
                                   ),
@@ -259,22 +310,46 @@ class _AsistenciaPageState extends State<AsistenciaPage> {
                             ),
                             const SizedBox(height: 12),
                             TextField(
-                              decoration: const InputDecoration(
+                              controller: _searchController,
+                              decoration: InputDecoration(
                                 labelText: 'Buscar joven o teléfono',
-                                prefixIcon: Icon(Icons.search),
+                                prefixIcon: const Icon(Icons.search),
+                                suffixIcon: _searchController.text.isEmpty
+                                    ? null
+                                    : IconButton(
+                                        tooltip: 'Limpiar búsqueda',
+                                        onPressed: () => setState(() {
+                                          _searchController.clear();
+                                          search = '';
+                                        }),
+                                        icon: const Icon(Icons.close),
+                                      ),
                               ),
                               onChanged: (value) => setState(
                                 () => search = value.toLowerCase().trim(),
                               ),
                             ),
                             const SizedBox(height: 12),
+                            Text(
+                              'Mostrando ${visible.length} de ${all.length} jóvenes',
+                            ),
+                            if (search.isNotEmpty ||
+                                _filter != _AttendanceFilter.all)
+                              TextButton.icon(
+                                onPressed: _clearFilters,
+                                icon: const Icon(Icons.filter_alt_off_outlined),
+                                label: const Text('Limpiar filtros'),
+                              ),
                             if (!readOnly)
                               Wrap(
                                 spacing: 8,
                                 runSpacing: 8,
                                 children: [
                                   FilledButton.tonalIcon(
-                                    onPressed: bulkSaving || _saving.isNotEmpty
+                                    onPressed:
+                                        bulkSaving ||
+                                            _saving.isNotEmpty ||
+                                            visible.isEmpty
                                         ? null
                                         : () => _saveVisible(
                                             visible,
@@ -282,10 +357,15 @@ class _AsistenciaPageState extends State<AsistenciaPage> {
                                             versions,
                                           ),
                                     icon: const Icon(Icons.done_all),
-                                    label: const Text('Presentes visibles'),
+                                    label: Text(
+                                      'Presentes visibles (${visible.length})',
+                                    ),
                                   ),
                                   OutlinedButton.icon(
-                                    onPressed: bulkSaving || _saving.isNotEmpty
+                                    onPressed:
+                                        bulkSaving ||
+                                            _saving.isNotEmpty ||
+                                            visible.isEmpty
                                         ? null
                                         : () => _saveVisible(
                                             visible,
@@ -293,7 +373,9 @@ class _AsistenciaPageState extends State<AsistenciaPage> {
                                             versions,
                                           ),
                                     icon: const Icon(Icons.person_off_outlined),
-                                    label: const Text('Ausentes visibles'),
+                                    label: Text(
+                                      'Ausentes visibles (${visible.length})',
+                                    ),
                                   ),
                                 ],
                               ),
@@ -314,8 +396,12 @@ class _AsistenciaPageState extends State<AsistenciaPage> {
                   ),
                 ),
                 if (visible.isEmpty)
-                  const SliverToBoxAdapter(
-                    child: _EmptyData('No hay jóvenes para estos filtros.'),
+                  SliverToBoxAdapter(
+                    child: _EmptyData(
+                      all.isEmpty
+                          ? 'No hay jóvenes registrados en este grupo.'
+                          : 'No hay jóvenes para estos filtros. Prueba otra búsqueda o limpia los filtros.',
+                    ),
                   ),
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),

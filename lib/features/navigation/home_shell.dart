@@ -135,7 +135,42 @@ class _HomeShellState extends State<HomeShell> {
                 },
               ),
             ),
-      bottomNavigationBar: null,
+      bottomNavigationBar: mobile
+          ? Builder(
+              builder: (context) {
+                const sections = ['dashboard', 'jovenes', 'actividades'];
+                final active = sections.indexOf(widget.section);
+                return NavigationBar(
+                  selectedIndex: active < 0 ? 3 : active,
+                  onDestinationSelected: (index) {
+                    if (index == 3) {
+                      Scaffold.of(context).openDrawer();
+                    } else {
+                      context.go('/${sections[index]}');
+                    }
+                  },
+                  destinations: const [
+                    NavigationDestination(
+                      icon: Icon(Icons.home_outlined),
+                      selectedIcon: Icon(Icons.home),
+                      label: 'Inicio',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.groups_outlined),
+                      selectedIcon: Icon(Icons.groups),
+                      label: 'Jóvenes',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.event_note_outlined),
+                      selectedIcon: Icon(Icons.event_note),
+                      label: 'Actividades',
+                    ),
+                    NavigationDestination(icon: Icon(Icons.menu), label: 'Más'),
+                  ],
+                );
+              },
+            )
+          : null,
       body: Row(
         children: [
           if (useRail)
@@ -157,31 +192,35 @@ class _HomeShellState extends State<HomeShell> {
                       ),
                       const SizedBox(height: 14),
                       Expanded(
-                        child: NavigationRail(
-                          selectedIndex: selectedIndex,
-                          onDestinationSelected: (i) {
-                            _navigate(i);
-                          },
-                          extended: railExtended,
-                          minWidth: 72,
-                          minExtendedWidth: 252,
-                          labelType: NavigationRailLabelType.none,
-                          leading: const SizedBox.shrink(),
-                          destinations: _items
-                              .map(
-                                (e) => NavigationRailDestination(
-                                  icon: Tooltip(
-                                    message: e.title,
-                                    child: Icon(e.icon),
-                                  ),
-                                  selectedIcon: Tooltip(
-                                    message: e.title,
-                                    child: Icon(e.selectedIcon),
-                                  ),
-                                  label: Text(e.title),
-                                ),
-                              )
-                              .toList(),
+                        child: SingleChildScrollView(
+                          child: IntrinsicHeight(
+                            child: NavigationRail(
+                              selectedIndex: selectedIndex,
+                              onDestinationSelected: (i) {
+                                _navigate(i);
+                              },
+                              extended: railExtended,
+                              minWidth: 72,
+                              minExtendedWidth: 252,
+                              labelType: NavigationRailLabelType.none,
+                              leading: const SizedBox.shrink(),
+                              destinations: _items
+                                  .map(
+                                    (e) => NavigationRailDestination(
+                                      icon: Tooltip(
+                                        message: e.title,
+                                        child: Icon(e.icon),
+                                      ),
+                                      selectedIcon: Tooltip(
+                                        message: e.title,
+                                        child: Icon(e.selectedIcon),
+                                      ),
+                                      label: Text(e.title),
+                                    ),
+                                  )
+                                  .toList(),
+                            ),
+                          ),
                         ),
                       ),
                     ],

@@ -1,5 +1,32 @@
 part of '../app.dart';
 
+class _RecordMenu extends StatelessWidget {
+  final String label;
+  final VoidCallback onEdit, onArchive;
+  const _RecordMenu({
+    required this.label,
+    required this.onEdit,
+    required this.onArchive,
+  });
+
+  @override
+  Widget build(BuildContext context) => PopupMenuButton<String>(
+    tooltip: label,
+    onSelected: (action) {
+      switch (action) {
+        case 'edit':
+          onEdit();
+        case 'archive':
+          onArchive();
+      }
+    },
+    itemBuilder: (_) => [
+      const PopupMenuItem(value: 'edit', child: Text('Editar')),
+      const PopupMenuItem(value: 'archive', child: Text('Archivar')),
+    ],
+  );
+}
+
 String safeString(
   Map<String, dynamic> data,
   String key, [
@@ -139,12 +166,6 @@ Color _activityStatusColor(String status) {
   }
 }
 
-String _truncateText(String value, {int maxLength = 110}) {
-  final clean = value.trim();
-  if (clean.length <= maxLength) return clean;
-  return '${clean.substring(0, maxLength).trimRight()}...';
-}
-
 List<List<T>> _chunkList<T>(List<T> items, int size) {
   final chunks = <List<T>>[];
   for (var i = 0; i < items.length; i += size) {
@@ -153,8 +174,6 @@ List<List<T>> _chunkList<T>(List<T> items, int size) {
   }
   return chunks;
 }
-
-String _boolToSiNo(dynamic value) => value == true ? 'SI' : 'NO';
 
 String _leaderDisplayName(
   Map<String, dynamic> data,
@@ -174,7 +193,9 @@ void _downloadBytes(Uint8List bytes, String filename) {
   if (!kIsWeb) {
     throw UnsupportedError('La descarga está disponible en la versión web.');
   }
-  final blob = html.Blob([bytes]);
+  final blob = html.Blob([
+    bytes,
+  ], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   final url = html.Url.createObjectUrlFromBlob(blob);
   final anchor = html.AnchorElement(href: url)
     ..setAttribute('download', filename)
