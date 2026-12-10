@@ -120,6 +120,10 @@ class CrudCollectionPage extends StatelessWidget {
 
     return Column(
       children: [
+        _SectionIntro(
+          collection == 'reportes' ? _Section.reports : _Section.records,
+          leader,
+        ),
         Align(
           alignment: Alignment.centerRight,
           child: Wrap(

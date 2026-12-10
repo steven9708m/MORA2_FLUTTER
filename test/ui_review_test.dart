@@ -34,6 +34,7 @@ class _Auth extends Fake implements FirebaseAuth {
 class _Functions extends Fake implements FirebaseFunctions {}
 
 Widget host(Widget child) => MaterialApp(
+  debugShowCheckedModeBanner: false,
   theme: JVTheme.light,
   locale: const Locale('es'),
   supportedLocales: const [Locale('es')],
@@ -108,6 +109,108 @@ Future<void> screenshot(WidgetTester tester, String name) async {
 }
 
 void main() {
+  testWidgets(
+    'section guide explains the leader workflow and opens a section',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await seed();
+      await appServices.firestore.doc('leaders/admin').update({
+        'role': 'leader',
+      });
+      await tester.pumpWidget(
+        const RepaintBoundary(key: ValueKey('capture'), child: JVApp()),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Guía de secciones'));
+      await tester.pumpAndSettle();
+      final guide = find.byType(AlertDialog);
+      Finder guideText(String label) =>
+          find.descendant(of: guide, matching: find.text(label));
+      expect(guideText('Líderes'), findsNothing);
+      expect(
+        find.textContaining('Anota visitas, acuerdos o seguimientos.'),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(guideText('Reportes'));
+      await tester.tap(guideText('Reportes'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ReportesPage), findsOneWidget);
+      expect(find.textContaining('el total de asistentes'), findsOneWidget);
+      final router = GoRouter.of(tester.element(find.byType(HomeShell)));
+      router.go('/lideres');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Esta sección está reservada para administradores.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Volver a inicio'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DashboardPage), findsOneWidget);
+      router.go('/jovenes/young-0');
+      await tester.pumpAndSettle();
+      expect(find.text('Joven 00'), findsOneWidget);
+      await tester.tap(find.byTooltip('Volver a jóvenes'));
+      await tester.pumpAndSettle();
+      expect(find.byType(JovenesPage), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  for (final width in [360.0, 1200.0]) {
+    testWidgets('login recovery validates its own email at width $width', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      String? resetEmail;
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: const ValueKey('capture'),
+          child: host(
+            LoginPage(resetPassword: (email) async => resetEmail = email),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      if (width >= 860 &&
+          const bool.fromEnvironment('SAVE_REVIEW_SCREENSHOTS')) {
+        await tester.runAsync(
+          () => precacheImage(
+            const AssetImage('assets/images/login_background.jpeg'),
+            tester.element(find.byType(LoginPage)),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+      await screenshot(tester, 'login-${width.toInt()}');
+      await tester.tap(find.text('Olvidé mi contraseña'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Enviar instrucciones'));
+      await tester.pumpAndSettle();
+      expect(resetEmail, isNull);
+      expect(find.text('Escribe un correo válido.'), findsOneWidget);
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextFormField),
+        ),
+        ' ana@example.com ',
+      );
+      await tester.tap(find.text('Enviar instrucciones'));
+      await tester.pumpAndSettle();
+      expect(resetEmail, 'ana@example.com');
+      expect(find.textContaining('recibirás instrucciones'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('admin mobile lists keep details and actions usable', (
     tester,
   ) async {
@@ -170,7 +273,7 @@ void main() {
     router.go('/configuracion');
     await tester.pumpAndSettle();
     expect(find.byType(ConfiguracionPage), findsOneWidget);
-    await tester.drag(find.byType(ListView).last, const Offset(0, -650));
+    await tester.scrollUntilVisible(find.text('Cerrar sesión'), 300);
     await tester.pumpAndSettle();
     expect(find.text('Cerrar sesión'), findsOneWidget);
     expect(tester.takeException(), isNull);

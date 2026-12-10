@@ -116,7 +116,6 @@ class AuthGate extends StatelessWidget {
           if (jovenId != null) {
             return HistorialJovenPage(
               jovenId: jovenId!,
-              jovenNombre: 'Joven',
               currentUser: user,
               leader: leader,
             );
@@ -138,7 +137,18 @@ class SplashLoading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    return const Scaffold(
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(height: 14),
+            Text('Abriendo JV Líderes…'),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -221,6 +231,7 @@ class _LoginPageState extends State<LoginPage> {
           password: passCtrl.text,
         );
       }
+      TextInput.finishAutofillContext();
     } on FirebaseAuthException catch (e) {
       if (mounted) setState(() => error = _errorMessage(e));
     } catch (_) {
@@ -236,12 +247,49 @@ class _LoginPageState extends State<LoginPage> {
 
   Future<void> _resetPassword() async {
     if (loading) return;
-    final email = emailCtrl.text.trim();
-    final validation = validateEmail(email);
-    if (validation != null) {
-      setState(() => error = validation);
-      return;
-    }
+    final resetKey = GlobalKey<FormState>();
+    var address = emailCtrl.text.trim();
+    final email = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        void submit() {
+          if (resetKey.currentState?.validate() ?? false) {
+            Navigator.of(context).pop(address);
+          }
+        }
+
+        return AlertDialog(
+          title: const Text('Recuperar contraseña'),
+          scrollable: true,
+          content: Form(
+            key: resetKey,
+            child: TextFormField(
+              initialValue: address,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.done,
+              decoration: const InputDecoration(
+                labelText: 'Correo de tu cuenta',
+              ),
+              onChanged: (value) => address = value.trim(),
+              validator: (_) => validateEmail(address),
+              onFieldSubmitted: (_) => submit(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: submit,
+              child: const Text('Enviar instrucciones'),
+            ),
+          ],
+        );
+      },
+    );
+    if (!mounted || email == null || loading) return;
+    emailCtrl.text = email;
     setState(() {
       loading = true;
       error = null;
@@ -278,147 +326,116 @@ class _LoginPageState extends State<LoginPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final mobile = constraints.maxWidth < 820;
-          final horizontalPadding = mobile ? 20.0 : 36.0;
-          final verticalPadding = mobile ? 20.0 : 30.0;
-
-          return Stack(
-            children: [
-              Positioned.fill(
-                child: Image.asset(
-                  _backgroundAsset,
-                  fit: BoxFit.cover,
-                  alignment: mobile ? Alignment.center : Alignment.center,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final wide = box.maxWidth >= 860;
+            final inset = wide ? 32.0 : 20.0;
+            return SingleChildScrollView(
+              padding: EdgeInsets.all(inset),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: (box.maxHeight - 2 * inset)
+                      .clamp(0, double.infinity)
+                      .toDouble(),
                 ),
-              ),
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        Colors.black.withValues(alpha: mobile ? .64 : .58),
-                        const Color(
-                          0xFF2B175F,
-                        ).withValues(alpha: mobile ? .52 : .42),
-                        Colors.black.withValues(alpha: mobile ? .70 : .50),
-                      ],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                  ),
-                ),
-              ),
-              SafeArea(
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: horizontalPadding,
-                    vertical: verticalPadding,
-                  ),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: mobile ? 520 : 1120,
-                        minHeight: constraints.maxHeight - verticalPadding * 2,
-                      ),
-                      child: mobile
-                          ? Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: wide ? 1100 : 460),
+                    child: Card(
+                      clipBehavior: Clip.antiAlias,
+                      child: wide
+                          ? Row(
                               children: [
-                                const _LoginHero(compact: true),
-                                const SizedBox(height: 22),
-                                _loginCard(context, mobile: true),
-                              ],
-                            )
-                          : Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                const Expanded(child: _LoginHero()),
-                                const SizedBox(width: 44),
-                                SizedBox(
-                                  width: 430,
-                                  child: _loginCard(context),
+                                Expanded(
+                                  child: _loginCard(context, wide: true),
+                                ),
+                                Expanded(
+                                  child: AspectRatio(
+                                    aspectRatio: 1,
+                                    child: Image.asset(
+                                      _backgroundAsset,
+                                      fit: BoxFit.cover,
+                                      semanticLabel: 'Foto del grupo juvenil',
+                                    ),
+                                  ),
                                 ),
                               ],
-                            ),
+                            )
+                          : _loginCard(context, wide: false),
                     ),
                   ),
                 ),
               ),
-            ],
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
 
-  Widget _loginCard(BuildContext context, {bool mobile = false}) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: .94),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white.withValues(alpha: .65)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: .18),
-            blurRadius: 28,
-            offset: const Offset(0, 18),
-          ),
-        ],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(26),
+  Widget _loginCard(BuildContext context, {required bool wide}) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: EdgeInsets.all(wide ? 40 : 22),
+      child: AutofillGroup(
+        onDisposeAction: AutofillContextAction.cancel,
         child: Form(
           key: formKey,
           child: Column(
-            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              if (mobile) ...[
-                const Center(
-                  child: CircleAvatar(
-                    radius: 30,
-                    backgroundColor: Color(0xFF4F46E5),
-                    child: Icon(
-                      Icons.groups_rounded,
-                      color: Colors.white,
-                      size: 30,
+              const Row(
+                children: [
+                  _SectionIcon(Icons.groups_rounded),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'JV Líderes',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: JVTheme.primary,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 16),
-              ],
-              const Text(
-                'Bienvenido de vuelta',
-                style: TextStyle(
-                  color: JVTheme.ink,
-                  fontSize: 28,
-                  fontWeight: FontWeight.w900,
+                ],
+              ),
+              SizedBox(height: wide ? 30 : 20),
+              Semantics(
+                header: true,
+                child: Text(
+                  'Inicia sesión',
+                  style: TextStyle(
+                    color: JVTheme.ink,
+                    fontSize: wide ? 36 : 29,
+                    fontWeight: FontWeight.w800,
+                    height: 1.12,
+                    letterSpacing: -.6,
+                  ),
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 9),
               const Text(
-                'Ingresa para gestionar líderes, jóvenes, actividades y asistencias.',
-                style: TextStyle(color: JVTheme.muted, height: 1.45),
+                'Usa el correo de tu cuenta de líder para consultar tus jóvenes, actividades y asistencias.',
+                style: TextStyle(color: JVTheme.muted, height: 1.4),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 22),
               TextFormField(
                 controller: emailCtrl,
                 autofillHints: const [AutofillHints.username],
                 textInputAction: TextInputAction.next,
                 keyboardType: TextInputType.emailAddress,
                 decoration: const InputDecoration(
-                  labelText: 'Correo',
+                  labelText: 'Correo electrónico',
                   prefixIcon: Icon(Icons.email_outlined),
                 ),
-                validator: (v) {
-                  final value = (v ?? '').trim();
-                  if (value.isEmpty) return 'Ingresa tu correo.';
-                  if (validateEmail(value) != null) {
-                    return 'Ingresa un correo válido.';
-                  }
-                  return null;
+                validator: (value) {
+                  final email = (value ?? '').trim();
+                  if (email.isEmpty) return 'Ingresa tu correo.';
+                  return validateEmail(email) == null
+                      ? null
+                      : 'Ingresa un correo válido.';
                 },
               ),
               const SizedBox(height: 14),
@@ -438,45 +455,48 @@ class _LoginPageState extends State<LoginPage> {
                     onPressed: () => setState(() => obscure = !obscure),
                     icon: Icon(
                       obscure
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
                     ),
                   ),
                 ),
-                validator: (v) {
-                  if ((v ?? '').isEmpty) return 'Ingresa tu contraseña.';
-                  if ((v ?? '').length < 6) {
+                validator: (value) {
+                  if (value == null || value.isEmpty) {
+                    return 'Ingresa tu contraseña.';
+                  }
+                  if (value.length < 6) {
                     return 'Debe tener al menos 6 caracteres.';
                   }
                   return null;
                 },
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               Align(
-                alignment: Alignment.centerRight,
+                alignment: Alignment.centerLeft,
                 child: TextButton(
                   onPressed: loading ? null : _resetPassword,
                   child: const Text('Olvidé mi contraseña'),
                 ),
               ),
               if (error != null) ...[
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.red.withValues(alpha: .08),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: Colors.red.withValues(alpha: .16),
+                Semantics(
+                  liveRegion: true,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: colors.errorContainer,
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                  ),
-                  child: Text(
-                    error!,
-                    style: const TextStyle(color: Colors.red),
+                    child: Text(
+                      error!,
+                      style: TextStyle(color: colors.onErrorContainer),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 12),
               ],
+              const SizedBox(height: 5),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
@@ -487,127 +507,13 @@ class _LoginPageState extends State<LoginPage> {
                           height: 18,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Icons.login),
-                  label: Text(loading ? 'Ingresando...' : 'Entrar'),
+                      : const Icon(Icons.arrow_forward_rounded),
+                  label: Text(loading ? 'Procesando…' : 'Entrar'),
                 ),
               ),
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _LoginHero extends StatelessWidget {
-  final bool compact;
-
-  const _LoginHero({this.compact = false});
-
-  @override
-  Widget build(BuildContext context) {
-    final alignment = compact
-        ? CrossAxisAlignment.center
-        : CrossAxisAlignment.start;
-    final textAlign = compact ? TextAlign.center : TextAlign.start;
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: alignment,
-      children: [
-        Container(
-          width: compact ? 58 : 68,
-          height: compact ? 58 : 68,
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: .18),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: Colors.white.withValues(alpha: .32)),
-          ),
-          child: const Icon(
-            Icons.groups_rounded,
-            color: Colors.white,
-            size: 34,
-          ),
-        ),
-        const SizedBox(height: 22),
-        Text(
-          'JV Líderes',
-          textAlign: textAlign,
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: compact ? 34 : 52,
-            fontWeight: FontWeight.w900,
-            height: 1.02,
-            shadows: [
-              Shadow(
-                color: Colors.black.withValues(alpha: .32),
-                blurRadius: 18,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: compact ? 420 : 580),
-          child: Text(
-            'Una plataforma para cuidar mejor cada registro, actividad y asistencia del grupo juvenil.',
-            textAlign: textAlign,
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: .88),
-              fontSize: compact ? 16 : 19,
-              height: 1.45,
-            ),
-          ),
-        ),
-        if (!compact) ...[
-          const SizedBox(height: 28),
-          const Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              _FeaturePill(icon: Icons.phone_iphone, text: 'Móvil y PC'),
-              _FeaturePill(icon: Icons.security, text: 'Roles seguros'),
-              _FeaturePill(
-                icon: Icons.analytics_outlined,
-                text: 'Seguimiento en vivo',
-              ),
-            ],
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-class _FeaturePill extends StatelessWidget {
-  final IconData icon;
-  final String text;
-
-  const _FeaturePill({required this.icon, required this.text});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: .16),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.white.withValues(alpha: .24)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: Colors.white, size: 18),
-          const SizedBox(width: 8),
-          Text(
-            text,
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
       ),
     );
   }

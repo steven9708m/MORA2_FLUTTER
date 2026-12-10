@@ -183,14 +183,12 @@ class _AsistenciaPageState extends State<AsistenciaPage> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       leading: IconButton(
-        tooltip: 'Volver a actividades',
+        tooltip: 'Volver',
         icon: const Icon(Icons.arrow_back),
         onPressed: () =>
             context.canPop() ? context.pop() : context.go('/actividades'),
       ),
-      title: Text(
-        '${safeString(widget.activityData, 'nombre', 'Actividad')} · ${_formatAnyDate(widget.activityData['fecha'])}',
-      ),
+      title: const Text('Asistencia'),
     ),
     body: FutureBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
       future: _people,
@@ -263,13 +261,27 @@ class _AsistenciaPageState extends State<AsistenciaPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            if (readOnly)
-                              const Padding(
-                                padding: EdgeInsets.only(bottom: 12),
-                                child: Text(
-                                  'Consulta del historial. Para corregir una actividad cerrada, un administrador debe reabrirla.',
-                                ),
+                            Text(
+                              safeString(
+                                widget.activityData,
+                                'nombre',
+                                'Actividad',
                               ),
+                              style: Theme.of(context).textTheme.titleLarge,
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              _formatAnyDate(widget.activityData['fecha']),
+                              style: const TextStyle(color: JVTheme.muted),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              readOnly
+                                  ? 'Consulta el historial de esta actividad. Para corregirla, un administrador debe reabrirla.'
+                                  : 'Marca a cada joven como presente o ausente. Los cambios se guardan al marcar.',
+                              style: const TextStyle(color: JVTheme.muted),
+                            ),
+                            const SizedBox(height: 12),
                             Wrap(
                               spacing: 8,
                               runSpacing: 8,
@@ -386,7 +398,7 @@ class _AsistenciaPageState extends State<AsistenciaPage> {
                               ),
                             const SizedBox(height: 8),
                             const Text(
-                              'Pendiente significa que todavía no se ha registrado una respuesta.',
+                              'Pendiente significa que aún falta marcar la asistencia.',
                               style: TextStyle(color: JVTheme.muted),
                             ),
                           ],

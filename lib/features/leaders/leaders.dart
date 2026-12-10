@@ -21,6 +21,7 @@ class LeadersPage extends StatelessWidget {
 
     return Column(
       children: [
+        _SectionIntro(_Section.leaders, leader),
         Align(
           alignment: Alignment.centerRight,
           child: Wrap(

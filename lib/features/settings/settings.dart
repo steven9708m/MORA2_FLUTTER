@@ -15,9 +15,9 @@ class ConfiguracionPage extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.only(bottom: 24),
       children: [
+        _SectionIntro(_Section.settings, leader),
         _Panel(
           title: 'Perfil',
-          eyebrow: 'CUENTA ACTIVA',
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show TextInput;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:go_router/go_router.dart';
@@ -74,8 +75,9 @@ class _JVAppState extends State<JVApp> {
             AuthGate(section: state.pathParameters['section']!),
       ),
     ],
-    errorBuilder: (_, __) =>
-        const Scaffold(body: Center(child: Text('Página no encontrada.'))),
+    errorBuilder: (_, __) => const Scaffold(
+      body: _SectionUnavailable(message: 'Página no encontrada.'),
+    ),
   );
   @override
   void dispose() {

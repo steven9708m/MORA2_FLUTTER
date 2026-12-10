@@ -7,7 +7,7 @@ class _DashboardFocus extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => _Panel(
-    title: 'Tu siguiente paso',
+    title: 'Prioridades',
     child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: _activitiesStream(),
       builder: (context, snapshot) {
@@ -49,7 +49,7 @@ class _DashboardFocus extends StatelessWidget {
               )
             else
               const Text(
-                'No hay otros encuentros próximos programados.',
+                'No hay encuentros próximos en la agenda.',
                 style: TextStyle(color: JVTheme.muted),
               ),
           ],
@@ -64,8 +64,8 @@ class _DashboardFocus extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               isAdmin(leader.role)
-                  ? 'Lista actual del grupo · Hasta 5 actividades abiertas de los últimos 30 días.'
-                  : 'Tus jóvenes actuales · Hasta 5 actividades abiertas de los últimos 30 días.',
+                  ? 'Hasta 5 actividades abiertas de los últimos 30 días, con la lista actual del grupo.'
+                  : 'Hasta 5 actividades abiertas de los últimos 30 días, con tus jóvenes a cargo.',
               style: const TextStyle(fontSize: 12, color: JVTheme.muted),
             ),
             const SizedBox(height: 8),
@@ -90,20 +90,20 @@ class _DashboardFocus extends StatelessWidget {
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(child: nextStep),
-                  const SizedBox(width: 32),
                   Expanded(flex: 2, child: pendingStep),
+                  const SizedBox(width: 28),
+                  Expanded(child: nextStep),
                 ],
               );
             }
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                nextStep,
+                pendingStep,
                 const SizedBox(height: 16),
                 const Divider(height: 1),
                 const SizedBox(height: 16),
-                pendingStep,
+                nextStep,
               ],
             );
           },
@@ -199,16 +199,20 @@ class _FocusActivity extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => ListTile(
-    contentPadding: EdgeInsets.zero,
-    leading: Icon(icon, color: JVTheme.primary),
-    title: Text(
-      safeString(activity.data(), 'nombre', 'Actividad'),
-      style: const TextStyle(fontWeight: FontWeight.w600),
+  Widget build(BuildContext context) => Card(
+    margin: const EdgeInsets.only(bottom: 6),
+    clipBehavior: Clip.antiAlias,
+    child: ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+      leading: _SectionIcon(icon),
+      title: Text(
+        safeString(activity.data(), 'nombre', 'Actividad'),
+        style: const TextStyle(fontWeight: FontWeight.w600),
+      ),
+      subtitle: Text(detail),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () =>
+          context.push('/actividades/${Uri.encodeComponent(activity.id)}'),
     ),
-    subtitle: Text(detail),
-    trailing: const Icon(Icons.chevron_right),
-    onTap: () =>
-        context.push('/actividades/${Uri.encodeComponent(activity.id)}'),
   );
 }

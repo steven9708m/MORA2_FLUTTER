@@ -66,17 +66,20 @@ class _JovenesPageState extends State<JovenesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final mobile = MediaQuery.of(context).size.width < 900;
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final mobile = viewportWidth < 900;
 
     return Column(
       children: [
+        if (MediaQuery.viewInsetsOf(context).bottom == 0)
+          _SectionIntro(_Section.youth, widget.leader),
         Wrap(
           spacing: 12,
           runSpacing: 12,
           alignment: WrapAlignment.spaceBetween,
           children: [
             SizedBox(
-              width: mobile ? double.infinity : 320,
+              width: viewportWidth < 680 ? double.infinity : 320,
               child: TextField(
                 controller: _searchController,
                 decoration: InputDecoration(
@@ -197,17 +200,14 @@ class _JovenesPageState extends State<JovenesPage> {
 
                           if (docs.isEmpty) {
                             return Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(24),
+                              child: SingleChildScrollView(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 4,
+                                ),
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    const Icon(
-                                      Icons.groups_outlined,
-                                      size: 40,
-                                      color: JVTheme.muted,
-                                    ),
-                                    const SizedBox(height: 10),
                                     Text(
                                       search.isNotEmpty || selectedOwner != null
                                           ? 'No hay jóvenes para estos filtros.'
@@ -338,7 +338,7 @@ class _JovenesPageState extends State<JovenesPage> {
     String jovenId,
     Map<String, dynamic> data,
   ) {
-    context.push('/jovenes/$jovenId');
+    context.push('/jovenes/${Uri.encodeComponent(jovenId)}');
   }
 }
 
@@ -599,14 +599,12 @@ Future<void> _showJovenDialog(
 
 class HistorialJovenPage extends StatelessWidget {
   final String jovenId;
-  final String jovenNombre;
   final User currentUser;
   final LeaderProfile leader;
 
   const HistorialJovenPage({
     super.key,
     required this.jovenId,
-    required this.jovenNombre,
     required this.currentUser,
     required this.leader,
   });
@@ -616,7 +614,16 @@ class HistorialJovenPage extends StatelessWidget {
     final mobile = MediaQuery.of(context).size.width < 900;
 
     return Scaffold(
-      appBar: AppBar(title: Text('Historial de $jovenNombre')),
+      appBar: AppBar(
+        leading: IconButton(
+          tooltip: 'Volver a jóvenes',
+          onPressed: () => context.canPop()
+              ? context.pop()
+              : context.go(_Section.youth.location),
+          icon: const Icon(Icons.arrow_back),
+        ),
+        title: const Text('Historial del joven'),
+      ),
       body: Padding(
         padding: const EdgeInsets.all(18),
         child: FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
@@ -647,11 +654,15 @@ class HistorialJovenPage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      jovenNombre,
+                      safeString(jovenData, 'nombre', 'Joven'),
                       style: const TextStyle(
                         fontSize: 24,
                         fontWeight: FontWeight.w800,
                       ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Consulta la ficha, su formación y su asistencia a los encuentros.',
                     ),
                     const SizedBox(height: 12),
                     Text('Edad: ${_ageDisplay(jovenData)}'),

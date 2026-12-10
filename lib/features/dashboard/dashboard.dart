@@ -3,13 +3,11 @@ part of '../../app.dart';
 class DashboardPage extends StatefulWidget {
   final User currentUser;
   final LeaderProfile leader;
-  final ValueChanged<String> onSelectSection;
 
   const DashboardPage({
     super.key,
     required this.currentUser,
     required this.leader,
-    required this.onSelectSection,
   });
 
   @override
@@ -44,7 +42,6 @@ class _DashboardPageState extends State<DashboardPage> {
       final wide = constraints.maxWidth >= 1000;
       final agenda = _Panel(
         title: 'Agenda del grupo',
-        eyebrow: 'ACTIVIDADES',
         child: const _RecentActivitiesPanel(),
       );
       final status = const _Panel(
@@ -56,11 +53,8 @@ class _DashboardPageState extends State<DashboardPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _DashboardHeader(
-              leader: widget.leader,
-              onOpenActivities: () => widget.onSelectSection('Actividades'),
-            ),
-            const SizedBox(height: 20),
+            _DashboardHeader(leader: widget.leader),
+            const SizedBox(height: 16),
             _DashboardFocus(
               currentUser: widget.currentUser,
               leader: widget.leader,
@@ -78,7 +72,7 @@ class _DashboardPageState extends State<DashboardPage> {
                       children: [
                         const Expanded(
                           child: Text(
-                            'Vista general',
+                            'Resumen del grupo',
                             style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.w700,
@@ -106,35 +100,36 @@ class _DashboardPageState extends State<DashboardPage> {
                             : (_admin ? 4 : 3);
                         final metrics = <Widget>[
                           for (final entry in {
-                            'Jóvenes': Icons.groups_outlined,
-                            'Reportes': Icons.assessment_outlined,
-                            if (_admin)
-                              'Líderes activos': Icons.manage_accounts_outlined,
+                            _Section.youth: 'Jóvenes',
+                            _Section.reports: 'Reportes',
+                            if (_admin) _Section.leaders: 'Líderes activos',
                           }.entries)
                             _DashboardMetric(
-                              title: entry.key,
-                              icon: entry.value,
+                              section: entry.key,
+                              title: entry.value,
                               value: loading
                                   ? '—'
-                                  : snapshot.data?[entry.key]?.toString() ??
+                                  : snapshot.data?[entry.value]?.toString() ??
                                         'No disponible',
                               caption: loading
                                   ? 'Cargando…'
                                   : _admin
-                                  ? 'En el grupo'
-                                  : 'A tu cargo',
+                                  ? 'En todo el grupo'
+                                  : entry.key == _Section.youth
+                                  ? 'A tu cargo'
+                                  : 'Creados por ti',
                             ),
                           StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                             stream: _activitiesStream(),
                             builder: (context, activities) => _DashboardMetric(
+                              section: _Section.activities,
                               title: 'Actividades',
-                              icon: Icons.event_outlined,
                               value: activities.hasError
                                   ? 'No disponible'
                                   : activities.hasData
                                   ? '${activities.data!.size}'
                                   : '—',
-                              caption: 'Sin archivar',
+                              caption: 'En la agenda del grupo',
                             ),
                           ),
                         ];
@@ -228,23 +223,19 @@ class _DashboardPageState extends State<DashboardPage> {
 
 class _DashboardHeader extends StatelessWidget {
   final LeaderProfile leader;
-  final VoidCallback onOpenActivities;
-  const _DashboardHeader({
-    required this.leader,
-    required this.onOpenActivities,
-  });
+  const _DashboardHeader({required this.leader});
 
   @override
   Widget build(BuildContext context) => Container(
     width: double.infinity,
-    padding: const EdgeInsets.all(28),
+    padding: const EdgeInsets.all(20),
     decoration: BoxDecoration(
       gradient: const LinearGradient(
-        colors: [Color(0xFF252044), Color(0xFF443776)],
+        colors: [Color(0xFF292047), Color(0xFF4A3875)],
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
       ),
-      borderRadius: BorderRadius.circular(22),
+      borderRadius: BorderRadius.circular(16),
     ),
     child: LayoutBuilder(
       builder: (context, box) {
@@ -252,47 +243,59 @@ class _DashboardHeader extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'TU COMUNIDAD · ${DateFormat('d MMMM', 'es').format(DateTime.now())}',
+              DateFormat("EEEE d 'de' MMMM", 'es').format(DateTime.now()),
               style: const TextStyle(
                 color: Color(0xFFC9C0E5),
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                letterSpacing: 1,
               ),
             ),
-            const SizedBox(height: 16),
-            Text(
-              'Hola, ${leader.name}',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 30,
-                height: 1.15,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -.7,
+            const SizedBox(height: 8),
+            Semantics(
+              header: true,
+              child: Text(
+                'Hola, ${leader.name}',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: box.maxWidth < 360 ? 24 : 30,
+                  height: 1.15,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -.5,
+                ),
               ),
             ),
-            const SizedBox(height: 10),
-            Text(
-              isAdmin(leader.role)
-                  ? 'Una mirada clara a tu grupo y su participación.'
-                  : 'Acompaña a tus jóvenes y prepárate para el próximo encuentro.',
-              style: const TextStyle(color: Color(0xFFE0DAEE), height: 1.5),
+            const SizedBox(height: 8),
+            const Text(
+              'Revisa tus pendientes y prepara el próximo encuentro.',
+              style: TextStyle(color: Color(0xFFE0DAEE), height: 1.5),
             ),
           ],
         );
-        final action = FilledButton.icon(
-          onPressed: onOpenActivities,
-          style: FilledButton.styleFrom(
-            backgroundColor: Colors.white,
-            foregroundColor: Color(0xFF35285F),
-          ),
-          icon: const Icon(Icons.arrow_forward, size: 18),
-          label: const Text('Ver actividades'),
+        final action = Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            FilledButton.icon(
+              onPressed: () => context.go(_Section.activities.location),
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: const Color(0xFF35285F),
+              ),
+              icon: const Icon(Icons.event_note_outlined, size: 18),
+              label: const Text('Ver actividades'),
+            ),
+            TextButton(
+              onPressed: () => _showSectionGuide(context, leader: leader),
+              style: TextButton.styleFrom(foregroundColor: Colors.white),
+              child: const Text('Ver guía'),
+            ),
+          ],
         );
-        if (box.maxWidth < 660) {
+        if (box.maxWidth < 720) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: [intro, const SizedBox(height: 24), action],
+            children: [intro, const SizedBox(height: 14), action],
           );
         }
         return Row(
@@ -308,43 +311,61 @@ class _DashboardHeader extends StatelessWidget {
 }
 
 class _DashboardMetric extends StatelessWidget {
+  final _Section section;
   final String title;
   final String value;
   final String caption;
-  final IconData icon;
   const _DashboardMetric({
+    required this.section,
     required this.title,
     required this.value,
     required this.caption,
-    required this.icon,
   });
 
   @override
   Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: JVTheme.muted, size: 22),
-          const SizedBox(height: 18),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: value.length > 8 ? 16 : 34,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -1,
-              color: JVTheme.ink,
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: () => context.go(section.location),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _SectionIcon(section.icon),
+                  ),
+                ),
+                const Icon(
+                  Icons.arrow_outward_rounded,
+                  size: 16,
+                  color: JVTheme.muted,
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 6),
-          Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-          const SizedBox(height: 4),
-          Text(
-            caption,
-            style: const TextStyle(fontSize: 12, color: JVTheme.muted),
-          ),
-        ],
+            const SizedBox(height: 12),
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: value.length > 8 ? 16 : 34,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -1,
+                color: JVTheme.ink,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 4),
+            Text(
+              caption,
+              style: const TextStyle(fontSize: 12, color: JVTheme.muted),
+            ),
+          ],
+        ),
       ),
     ),
   );
@@ -1099,7 +1120,7 @@ class _RecentActivitiesPanel extends StatelessWidget {
             final data = d.data();
             return ListTile(
               onTap: () =>
-                  context.go('/actividades/${Uri.encodeComponent(d.id)}'),
+                  context.push('/actividades/${Uri.encodeComponent(d.id)}'),
               contentPadding: EdgeInsets.zero,
               leading: CircleAvatar(
                 backgroundColor: const Color(0xFFEDE6FF),
@@ -1113,7 +1134,7 @@ class _RecentActivitiesPanel extends StatelessWidget {
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
               subtitle: Text(
-                '${_formatAnyDate(data["fecha"])} · ${safeString(data, "estado", "programada")}',
+                '${_formatAnyDate(data["fecha"])} · ${_activityStatusLabel(safeString(data, "estado", "programada"))}',
               ),
               trailing: const Icon(
                 Icons.chevron_right,

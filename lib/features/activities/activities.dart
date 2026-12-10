@@ -85,16 +85,7 @@ class _ActividadesPageState extends State<ActividadesPage> {
         }).toList();
         return ListView(
           children: [
-            const Text(
-              'Actividades y asistencia',
-              style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'Organiza los encuentros y completa la asistencia.',
-              style: TextStyle(color: JVTheme.muted),
-            ),
-            const SizedBox(height: 18),
+            _SectionIntro(_Section.activities, widget.leader),
             Wrap(
               spacing: 12,
               runSpacing: 8,
