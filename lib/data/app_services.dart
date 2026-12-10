@@ -58,6 +58,13 @@ class AppServices {
       'id': id,
     });
   }
+
+  Future<void> restoreYouth(String id, {String? leaderId}) async {
+    await functions.httpsCallable('restoreYouth').call({
+      'id': id,
+      if (leaderId != null) 'leaderId': leaderId,
+    });
+  }
 }
 
 /// Counts are aggregated on Firestore; no profile documents are downloaded.

@@ -7,6 +7,7 @@ class AsyncEditor extends StatefulWidget {
   final Widget content;
   final Future<String> Function() onSave;
   final String Function(Object) errorMessage;
+  final String saveLabel;
   const AsyncEditor({
     super.key,
     required this.title,
@@ -14,6 +15,7 @@ class AsyncEditor extends StatefulWidget {
     required this.content,
     required this.onSave,
     required this.errorMessage,
+    this.saveLabel = 'Guardar',
   });
   @override
   State<AsyncEditor> createState() => _AsyncEditorState();
@@ -89,7 +91,7 @@ class _AsyncEditorState extends State<AsyncEditor> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : const Icon(Icons.save_outlined),
-          label: Text(saving ? 'Guardando…' : 'Guardar'),
+          label: Text(saving ? 'Guardando…' : widget.saveLabel),
         ),
       ],
     ),

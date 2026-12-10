@@ -33,6 +33,23 @@ class _Auth extends Fake implements FirebaseAuth {
 
 class _Functions extends Fake implements FirebaseFunctions {}
 
+class _RestoringServices extends AppServices {
+  _RestoringServices(AppServices services)
+    : super(
+        auth: services.auth,
+        firestore: services.firestore,
+        functions: services.functions,
+      );
+
+  @override
+  Future<void> restoreYouth(String id, {String? leaderId}) async {
+    await firestore.doc('jovenes/$id').update({
+      'archived': false,
+      if (leaderId != null) 'leaderId': leaderId,
+    });
+  }
+}
+
 Widget host(Widget child) => MaterialApp(
   debugShowCheckedModeBanner: false,
   theme: JVTheme.light,
@@ -326,6 +343,89 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
+
+  for (final (role, width) in [('leader', 360.0), ('admin', 1440.0)]) {
+    testWidgets('$role can find and restore an archived young person', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await seed();
+      appServices = _RestoringServices(appServices);
+      final db = appServices.firestore;
+      await db.doc('leaders/admin').update({'role': role});
+      await db.doc('leaders/former').set({
+        'name': 'Líder anterior',
+        'status': 'inactivo',
+      });
+      final young = db.doc('jovenes/young-29');
+      await young.update({
+        'archived': true,
+        if (role == 'admin') 'leaderId': 'former',
+      });
+      await db.doc('jovenes/young-28').update({
+        'archived': true,
+        'leaderId': 'former',
+      });
+
+      await tester.pumpWidget(const JVApp());
+      await tester.pumpAndSettle();
+      GoRouter.of(tester.element(find.byType(HomeShell))).go('/jovenes');
+      await tester.pumpAndSettle();
+      expect(find.text('Joven 29'), findsNothing);
+      await tester.tap(find.text('Archivados'));
+      await tester.pumpAndSettle();
+      expect(find.text('Joven 29'), findsOneWidget);
+      expect(
+        find.text('Joven 28'),
+        role == 'admin' ? findsOneWidget : findsNothing,
+      );
+
+      await tester.enterText(find.byType(TextField), 'joven 29');
+      await tester.pumpAndSettle(const Duration(milliseconds: 350));
+      expect(find.text('Joven 28'), findsNothing);
+      await tester.tap(find.text('Recuperar').hitTestable());
+      await tester.pumpAndSettle();
+      expect(find.text('Recuperar joven'), findsOneWidget);
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect((await young.get()).data()!['archived'], isTrue);
+
+      await tester.tap(find.text('Recuperar').hitTestable());
+      await tester.pumpAndSettle();
+      final dialog = find.byType(AsyncEditor);
+      final confirm = find.descendant(
+        of: dialog,
+        matching: find.text('Recuperar'),
+      );
+      if (role == 'admin') {
+        await tester.tap(confirm);
+        await tester.pumpAndSettle();
+        expect(find.text('Selecciona un líder activo.'), findsOneWidget);
+        await tester.tap(
+          find.descendant(of: dialog, matching: find.text('Líder responsable')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('María López').last);
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(find.text('Joven recuperado.'), findsOneWidget);
+      expect(find.text('Joven 29'), findsNothing);
+      final restored = (await young.get()).data()!;
+      expect(restored['archived'], isFalse);
+      expect(restored['leaderId'], 'admin');
+      await tester.tap(find.text('Activos'));
+      await tester.pumpAndSettle();
+      expect(find.text('Joven 29'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    });
+  }
 
   for (final role in ['admin', 'leader']) {
     testWidgets('mobile navigation and attendance filters work for $role', (
@@ -741,14 +841,20 @@ void main() {
       await tester.tap(find.text('Cancelar'));
       await tester.pumpAndSettle();
       final personMenu = find.byTooltip('Opciones de Joven 29');
-      await tester.ensureVisible(personMenu);
-      await tester.pumpAndSettle();
+      expect(personMenu.hitTestable(), findsOneWidget);
       await tester.tap(personMenu);
       await tester.pumpAndSettle();
       expect(find.text('Archivar'), findsOneWidget);
       await tester.tap(find.text('Editar'));
       await tester.pumpAndSettle();
       expect(find.text('Editar joven'), findsOneWidget);
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      await tester.tap(personMenu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Archivar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Archivar registro'), findsOneWidget);
       await tester.tap(find.text('Cancelar'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Página 1'), findsOneWidget);

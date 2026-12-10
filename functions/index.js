@@ -148,6 +148,43 @@ exports.archiveRecord = onCall(options, async request => {
   });
 });
 
+exports.restoreYouth = onCall(options, async request => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Inicia sesión.');
+  const actorId = request.auth.uid;
+  const ref = db.collection('jovenes').doc(documentId(request.data?.id));
+  const assignedLeader = request.data?.leaderId;
+
+  await db.runTransaction(async tx => {
+    const actor = (await tx.get(db.doc(`leaders/${actorId}`))).data();
+    const admin = actor?.role === 'admin';
+    const young = (await tx.get(ref)).data();
+    if (actor?.status !== 'activo' || !young ||
+        (!admin && (actor.role !== 'leader' || young.leaderId !== actorId || assignedLeader !== undefined))) {
+      throw new HttpsError('permission-denied', 'No tienes permiso para recuperar esta ficha.');
+    }
+    if (young.archived !== true) return;
+
+    const leaderId = assignedLeader === undefined ? young.leaderId : documentId(assignedLeader);
+    const leader = leaderId ? (await tx.get(db.doc(`leaders/${leaderId}`))).data() : null;
+    if (leader?.status !== 'activo') {
+      throw new HttpsError('failed-precondition', 'Selecciona un líder activo para recuperar esta ficha.');
+    }
+
+    tx.update(ref, {
+      archived: false,
+      archivedAt: FieldValue.delete(),
+      archivedBy: FieldValue.delete(),
+      leaderId,
+      leaderName: leader.name ?? '',
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    tx.create(db.collection('auditLog').doc(), {
+      action: 'record.restored', collection: 'jovenes', targetId: ref.id,
+      actorId, at: FieldValue.serverTimestamp(),
+    });
+  });
+});
+
 exports.auditAttendance = onDocumentWritten({document:'asistencias/{id}', database:'mora2',
   region:'us-central1', retry:true, maxInstances:5}, async event => {
   const before=event.data?.before.data(), after=event.data?.after.data();

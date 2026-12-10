@@ -19,6 +19,7 @@ class _JovenesPageState extends State<JovenesPage> {
   String search = '';
   String? selectedOwner;
   Timer? _searchTimer;
+  bool _showArchived = false;
   @override
   void dispose() {
     _searchTimer?.cancel();
@@ -38,7 +39,7 @@ class _JovenesPageState extends State<JovenesPage> {
   Query<Map<String, dynamic>> _query() {
     Query<Map<String, dynamic>> query = db
         .collection('jovenes')
-        .where('archived', isEqualTo: false);
+        .where('archived', isEqualTo: _showArchived);
     final owner = isAdmin(widget.leader.role)
         ? selectedOwner
         : widget.currentUser.uid;
@@ -71,8 +72,22 @@ class _JovenesPageState extends State<JovenesPage> {
 
     return Column(
       children: [
-        if (MediaQuery.viewInsetsOf(context).bottom == 0)
+        if (!mobile && MediaQuery.viewInsetsOf(context).bottom == 0)
           _SectionIntro(_Section.youth, widget.leader),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: SegmentedButton<bool>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: false, label: Text('Activos')),
+              ButtonSegment(value: true, label: Text('Archivados')),
+            ],
+            selected: {_showArchived},
+            onSelectionChanged: (value) =>
+                setState(() => _showArchived = value.single),
+          ),
+        ),
+        const SizedBox(height: 8),
         Wrap(
           spacing: 12,
           runSpacing: 12,
@@ -107,34 +122,35 @@ class _JovenesPageState extends State<JovenesPage> {
                 },
               ),
             ),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                _ExcelExportButton(
-                  type: DataExportType.youth,
-                  query: _query(),
-                  leader: widget.leader,
-                  scope: [
-                    isAdmin(widget.leader.role)
-                        ? (selectedOwner == null
-                              ? 'Todos los líderes'
-                              : 'Líder seleccionado en la lista')
-                        : 'Mis jóvenes',
-                    if (search.isNotEmpty) 'Nombre que empieza por: $search',
-                  ].join(' · '),
-                ),
-                FilledButton.icon(
-                  onPressed: () => _showJovenDialog(
-                    context,
-                    currentUser: widget.currentUser,
-                    currentLeader: widget.leader,
+            if (!_showArchived)
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  _ExcelExportButton(
+                    type: DataExportType.youth,
+                    query: _query(),
+                    leader: widget.leader,
+                    scope: [
+                      isAdmin(widget.leader.role)
+                          ? (selectedOwner == null
+                                ? 'Todos los líderes'
+                                : 'Líder seleccionado en la lista')
+                          : 'Mis jóvenes',
+                      if (search.isNotEmpty) 'Nombre que empieza por: $search',
+                    ].join(' · '),
                   ),
-                  icon: const Icon(Icons.add),
-                  label: const Text('Nuevo joven'),
-                ),
-              ],
-            ),
+                  FilledButton.icon(
+                    onPressed: () => _showJovenDialog(
+                      context,
+                      currentUser: widget.currentUser,
+                      currentLeader: widget.leader,
+                    ),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Nuevo joven'),
+                  ),
+                ],
+              ),
           ],
         ),
         const SizedBox(height: 14),
@@ -183,6 +199,7 @@ class _JovenesPageState extends State<JovenesPage> {
                       ),
                     Expanded(
                       child: PagedQuery(
+                        key: ValueKey(_showArchived),
                         query: _query(),
                         builder: (context, snap) {
                           if (snap.hasError) {
@@ -194,9 +211,7 @@ class _JovenesPageState extends State<JovenesPage> {
                             );
                           }
 
-                          var docs = snap.data!.docs
-                              .where((doc) => doc.data()['archived'] != true)
-                              .toList();
+                          final docs = snap.data!.docs;
 
                           if (docs.isEmpty) {
                             return Center(
@@ -211,6 +226,8 @@ class _JovenesPageState extends State<JovenesPage> {
                                     Text(
                                       search.isNotEmpty || selectedOwner != null
                                           ? 'No hay jóvenes para estos filtros.'
+                                          : _showArchived
+                                          ? 'No hay jóvenes archivados.'
                                           : 'Todavía no hay jóvenes registrados.',
                                       textAlign: TextAlign.center,
                                     ),
@@ -230,17 +247,8 @@ class _JovenesPageState extends State<JovenesPage> {
                             return _JovenesDataTable(
                               docs: docs,
                               leaderNames: leaderNames,
-                              onHistory: (id, data) =>
-                                  _openHistory(context, id, data),
-                              onEdit: (id, data) => _showJovenDialog(
-                                context,
-                                currentUser: widget.currentUser,
-                                currentLeader: widget.leader,
-                                docId: id,
-                                initial: data,
-                              ),
-                              onDelete: (id) =>
-                                  _deleteDoc('jovenes', id, context),
+                              onHistory: (id) => _openHistory(context, id),
+                              buildAction: (doc) => _buildAction(context, doc),
                             );
                           }
 
@@ -282,11 +290,8 @@ class _JovenesPageState extends State<JovenesPage> {
                                             child: Align(
                                               alignment: Alignment.centerLeft,
                                               child: TextButton.icon(
-                                                onPressed: () => _openHistory(
-                                                  context,
-                                                  d.id,
-                                                  data,
-                                                ),
+                                                onPressed: () =>
+                                                    _openHistory(context, d.id),
                                                 icon: const Icon(
                                                   Icons.person_outline,
                                                 ),
@@ -296,22 +301,7 @@ class _JovenesPageState extends State<JovenesPage> {
                                               ),
                                             ),
                                           ),
-                                          _RecordMenu(
-                                            label:
-                                                'Opciones de ${safeString(data, 'nombre')}',
-                                            onEdit: () => _showJovenDialog(
-                                              context,
-                                              currentUser: widget.currentUser,
-                                              currentLeader: widget.leader,
-                                              docId: d.id,
-                                              initial: data,
-                                            ),
-                                            onArchive: () => _deleteDoc(
-                                              'jovenes',
-                                              d.id,
-                                              context,
-                                            ),
-                                          ),
+                                          _buildAction(context, d),
                                         ],
                                       ),
                                     ],
@@ -333,11 +323,99 @@ class _JovenesPageState extends State<JovenesPage> {
     );
   }
 
-  void _openHistory(
+  Widget _buildAction(
     BuildContext context,
-    String jovenId,
-    Map<String, dynamic> data,
+    QueryDocumentSnapshot<Map<String, dynamic>> doc,
   ) {
+    final data = doc.data();
+    if (_showArchived) {
+      return TextButton(
+        onPressed: () => _showRestoreDialog(doc.id, data),
+        child: const Text('Recuperar'),
+      );
+    }
+    return _RecordMenu(
+      label: 'Opciones de ${safeString(data, 'nombre')}',
+      onEdit: () => _showJovenDialog(
+        context,
+        currentUser: widget.currentUser,
+        currentLeader: widget.leader,
+        docId: doc.id,
+        initial: data,
+      ),
+      onArchive: () => _deleteDoc('jovenes', doc.id, context),
+    );
+  }
+
+  Future<void> _showRestoreDialog(String id, Map<String, dynamic> data) async {
+    final admin = isAdmin(widget.leader.role);
+    final formKey = GlobalKey<FormState>();
+    final currentLeader = safeString(data, 'leaderId');
+
+    try {
+      final activeLeaders = admin
+          ? (await db
+                    .collection('leaders')
+                    .where('status', isEqualTo: 'activo')
+                    .get())
+                .docs
+          : <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+      if (!mounted) return;
+      String? leaderId = activeLeaders.any((doc) => doc.id == currentLeader)
+          ? currentLeader
+          : null;
+
+      await _showEditor(
+        context,
+        title: 'Recuperar joven',
+        formKey: formKey,
+        saveLabel: 'Recuperar',
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'La ficha de ${safeString(data, 'nombre', 'este joven')} volverá a la lista de activos con su historial de asistencia.',
+            ),
+            if (admin) ...[
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                initialValue: leaderId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Líder responsable',
+                ),
+                items: [
+                  for (final doc in activeLeaders)
+                    DropdownMenuItem(
+                      value: doc.id,
+                      child: Text(
+                        safeString(doc.data(), 'name'),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                validator: (value) =>
+                    value == null ? 'Selecciona un líder activo.' : null,
+                onChanged: (value) => leaderId = value,
+              ),
+            ],
+          ],
+        ),
+        onSave: () async {
+          await appServices.restoreYouth(id, leaderId: leaderId);
+          return 'Joven recuperado.';
+        },
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(_errorMessage(error))));
+      }
+    }
+  }
+
+  void _openHistory(BuildContext context, String jovenId) {
     context.push('/jovenes/${Uri.encodeComponent(jovenId)}');
   }
 }
@@ -345,16 +423,15 @@ class _JovenesPageState extends State<JovenesPage> {
 class _JovenesDataTable extends StatelessWidget {
   final List<QueryDocumentSnapshot<Map<String, dynamic>>> docs;
   final Map<String, String> leaderNames;
-  final void Function(String id, Map<String, dynamic> data) onHistory;
-  final void Function(String id, Map<String, dynamic> data) onEdit;
-  final void Function(String id) onDelete;
+  final ValueChanged<String> onHistory;
+  final Widget Function(QueryDocumentSnapshot<Map<String, dynamic>>)
+  buildAction;
 
   const _JovenesDataTable({
     required this.docs,
     required this.leaderNames,
     required this.onHistory,
-    required this.onEdit,
-    required this.onDelete,
+    required this.buildAction,
   });
 
   @override
@@ -368,12 +445,12 @@ class _JovenesDataTable extends StatelessWidget {
             columnSpacing: 28,
             columns: const [
               DataColumn(label: Text('Nombre')),
+              DataColumn(label: Text('Acciones')),
               DataColumn(label: Text('Líder')),
               DataColumn(label: Text('Edad')),
               DataColumn(label: Text('Teléfono')),
               DataColumn(label: Text('Formación')),
               DataColumn(label: Text('Bautismo')),
-              DataColumn(label: Text('Acciones')),
             ],
             rows: docs.map((d) {
               final data = d.data();
@@ -387,6 +464,18 @@ class _JovenesDataTable extends StatelessWidget {
                     ),
                   ),
                   DataCell(
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextButton(
+                          onPressed: () => onHistory(d.id),
+                          child: const Text('Ver historial'),
+                        ),
+                        buildAction(d),
+                      ],
+                    ),
+                  ),
+                  DataCell(
                     _TableText(
                       _leaderDisplayName(data, leaderNames),
                       width: 200,
@@ -397,22 +486,6 @@ class _JovenesDataTable extends StatelessWidget {
                   DataCell(_TableText(_formationSummary(data), width: 300)),
                   DataCell(
                     Chip(label: Text(safeBool(data, 'bautismo') ? 'Sí' : 'No')),
-                  ),
-                  DataCell(
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        TextButton(
-                          onPressed: () => onHistory(d.id, data),
-                          child: const Text('Ver historial'),
-                        ),
-                        _RecordMenu(
-                          label: 'Opciones de ${safeString(data, 'nombre')}',
-                          onEdit: () => onEdit(d.id, data),
-                          onArchive: () => onDelete(d.id),
-                        ),
-                      ],
-                    ),
                   ),
                 ],
               );

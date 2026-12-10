@@ -19,8 +19,10 @@ Future<void> _deleteDoc(
     context: context,
     builder: (context) => AlertDialog(
       title: const Text('Archivar registro'),
-      content: const Text(
-        'Se ocultará de las listas activas y se conservará su historial.',
+      content: Text(
+        collection == 'jovenes'
+            ? 'Se conservará su historial. Puedes recuperar su ficha desde Jóvenes, en Archivados.'
+            : 'Se ocultará de las listas activas y se conservará su historial.',
       ),
       actions: [
         TextButton(
@@ -115,6 +117,7 @@ Future<void> _showEditor(
   required GlobalKey<FormState> formKey,
   required Widget content,
   required Future<String> Function() onSave,
+  String saveLabel = 'Guardar',
 }) async {
   final message = await showDialog<String>(
     context: context,
@@ -125,6 +128,7 @@ Future<void> _showEditor(
       content: content,
       onSave: onSave,
       errorMessage: _errorMessage,
+      saveLabel: saveLabel,
     ),
   );
   if (message != null && context.mounted) {

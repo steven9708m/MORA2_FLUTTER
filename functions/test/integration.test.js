@@ -43,3 +43,57 @@ test('archive preserves the record and writes an administrative audit',async()=>
   const doc=await db.doc('actividades/event').get();assert.equal(doc.exists,true);assert.equal(doc.data().archived,true);
   const audit=await db.collection('auditLog').where('action','==','record.archived').get();assert.equal(audit.empty,false);
 });
+
+test('leaders can restore their archived youth and retain attendance', async () => {
+  const uid = 'restore-leader';
+  const email = `${uid}@example.com`;
+  const password = 'test-password-123';
+  await users.createUser({uid, email, password});
+  await db.doc(`leaders/${uid}`).set({name: 'Líder de prueba', email, role: 'leader', status: 'activo'});
+  const leaderApp = initializeApp({projectId: 'demo-jv', apiKey: 'demo-key', appId: 'demo-app'}, uid);
+  apps.push(leaderApp);
+  const auth = getAuth(leaderApp);
+  connectAuthEmulator(auth, `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}`, {disableWarnings: true});
+  await signInWithEmailAndPassword(auth, email, password);
+  const functions = getFunctions(leaderApp, 'us-central1');
+  connectFunctionsEmulator(functions, '127.0.0.1', 5001);
+  const restore = httpsCallable(functions, 'restoreYouth');
+
+  const young = db.doc('jovenes/restore-owned');
+  const otherYoung = db.doc('jovenes/restore-other');
+  const history = db.doc('asistencias/event:restore-owned');
+  await young.set({nombre: 'Joven de prueba', leaderId: uid, archived: false});
+  await otherYoung.set({nombre: 'Otra ficha', leaderId: 'admin', archived: true});
+  await history.set({jovenId: young.id, leaderId: uid, attended: true});
+  await httpsCallable(functions, 'archiveRecord')({collection: 'jovenes', id: young.id});
+
+  await assert.rejects(restore({id: otherYoung.id}), {code: 'functions/permission-denied'});
+  await assert.rejects(restore({id: young.id, leaderId: 'admin'}), {code: 'functions/permission-denied'});
+  await restore({id: young.id});
+  await restore({id: young.id});
+
+  const restored = (await young.get()).data();
+  assert.equal(restored.archived, false);
+  assert.equal(restored.archivedAt, undefined);
+  assert.equal(restored.archivedBy, undefined);
+  assert.equal(restored.leaderId, uid);
+  assert.equal((await otherYoung.get()).data().archived, true);
+  assert.equal((await history.get()).data().attended, true);
+  const audit = await db.collection('auditLog').where('targetId', '==', young.id).get();
+  const restorations = audit.docs.filter(doc => doc.data().action === 'record.restored');
+  assert.equal(restorations.length, 1);
+  assert.equal(restorations[0].data().actorId, uid);
+});
+
+test('admins select an active leader to restore youth from an inactive leader', async () => {
+  await db.doc('leaders/former').set({name: 'Líder anterior', role: 'leader', status: 'inactivo'});
+  const young = db.doc('jovenes/restore-former');
+  await young.set({nombre: 'Joven de prueba', leaderId: 'former', archived: true});
+  await assert.rejects(call('restoreYouth', {id: young.id}), {code: 'functions/failed-precondition'});
+  assert.equal((await young.get()).data().archived, true);
+  await call('restoreYouth', {id: young.id, leaderId: 'admin'});
+  const restored = (await young.get()).data();
+  assert.equal(restored.archived, false);
+  assert.equal(restored.leaderId, 'admin');
+  assert.equal(restored.leaderName, 'Admin');
+});

@@ -20,7 +20,7 @@ El frontend incorpora rutas directas, localización española, diseño adaptable
 - La lista de asistencia usa los jóvenes activos actuales; no hay una lista de convocados congelada por actividad. Archivar o reasignar jóvenes puede cambiar listados activos y atribución al líder, conservando las marcas históricas.
 - Las exportaciones `.xlsx` descargables están orientadas a web. Las pruebas locales no acreditan funcionamiento en dispositivos nativos.
 - La compilación web utiliza JavaScript. El paquete existente `universal_html` impide compilar a WebAssembly; esa migración queda pendiente.
-- Restaurar registros archivados requiere actualmente una operación administrativa mediante Admin SDK; no hay papelera en la interfaz.
+- En **Jóvenes → Archivados**, los administradores pueden recuperar cualquier ficha y los líderes pueden recuperar las de sus jóvenes asignados. Si el líder anterior está inactivo, el administrador selecciona uno activo para recuperar la ficha. La restauración de actividades, reportes y registros archivados se realiza mediante Admin SDK.
 
 ## Migración obligatoria
 
